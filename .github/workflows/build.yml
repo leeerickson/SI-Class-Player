@@ -2,6 +2,8 @@ name: Build
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,8 +22,16 @@ jobs:
       - name: Android app (debug APK)
         run: |
           npx cap sync android
-          cd android && ./gradlew --no-daemon assembleDebug
+          cd android && (./gradlew --no-daemon assembleDebug || (sleep 60 && ./gradlew --no-daemon assembleDebug))
       - uses: actions/upload-artifact@v4
         with:
           name: si-class-player-android
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Release (tags v*): attach the APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "si-class-player-$V.apk"
+          gh release create "$GITHUB_REF_NAME" "si-class-player-$V.apk" --title "SI Class Player $V" --notes-file docs/release-notes.md
