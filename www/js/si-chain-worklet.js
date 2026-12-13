@@ -6,6 +6,9 @@
 // Messages from the page: { key, set: [[index, value], …] }, { key, bypass: true|false }, { key, reset: true }.
 // An effect that is switched off finishes its own click-free fade (the plugin's bypass), then is skipped entirely, so
 // it costs nothing. Switched on again, its memory is cleared and it fades back in.
+// After the modules comes Spread (plain JS here, not a module): it widens what the room or the headphones hear, so the
+// surround is audible away from the one seat Surround Wrap is made for, and on centred (mostly mono) songs too.
+// Message { key: 'spread', amount: 0..1 }; 0 = off (it glides there and then costs nothing).
 // If a module ever fails, or puts out invalid numbers three blocks running, it is dropped and the sound passes by it.
 'use strict';
 const WASI = { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => 0 } };
@@ -30,8 +33,15 @@ class SiChain extends AudioWorkletProcessor {
       } catch (err) { this.port.postMessage({ key: m.key, error: String(err && err.message || err) }); }
       this.fx.push(f);
     }
+    // Spread: side boost + a mono-safe "pseudo-stereo" from the centre (Lauridsen): the centre, high-passed and
+    // delayed 13 and 23 ms, is added to the left and taken from the right, so left + right still adds up to the song.
+    const sr = sampleRate;
+    this.sp = { target: +(o.spread || 0), g: 0, d1: Math.round(0.013 * sr), d2: Math.round(0.023 * sr), buf: new Float32Array(4096), w: 0,
+      hpA: Math.exp(-2 * Math.PI * 250 / sr), hpX: 0, hpY: 0, lpA: Math.exp(-2 * Math.PI * 6000 / sr), lpY: 0 };
     this.port.onmessage = ev => {
-      const d = ev.data || {}, f = this.fx.find(x => x.key === d.key);
+      const d = ev.data || {};
+      if (d.key === 'spread') { this.sp.target = Math.max(0, Math.min(1, +d.amount || 0)); return; }
+      const f = this.fx.find(x => x.key === d.key);
       if (!f || !f.e) return;
       try {
         if (d.set) for (const [i, v] of d.set) f.e.si_set(i, v);
@@ -72,8 +82,27 @@ class SiChain extends AudioWorkletProcessor {
         if (f.bypass && f.fade > 0 && --f.fade === 0) f.idle = true;
       } catch (err) { this.drop(f, err); }
     }
+    this.spread(n);
     out[0].set(L.subarray(0, n)); if (out[1]) out[1].set(R.subarray(0, n));
     return true;
+  }
+  spread(n) {
+    const p = this.sp, L = this.L, R = this.R;
+    if (p.target === 0 && p.g < 1e-4) { p.g = 0; return; }
+    const g0 = p.g, g1 = p.g + (p.target - p.g) * 0.05; p.g = g1; // ~60 ms glide
+    const buf = p.buf, mask = buf.length - 1;
+    for (let i = 0; i < n; i++) {
+      const a = g0 + (g1 - g0) * (i / n);
+      const l = L[i], r = R[i], m = (l + r) * 0.5, s = (l - r) * 0.5;
+      // high-pass then gentle low-pass the centre before delaying it (no bass smear, no fizz)
+      const hp = p.hpA * (p.hpY + m - p.hpX); p.hpX = m; p.hpY = hp;
+      p.lpY = hp + p.lpA * (p.lpY - hp);
+      buf[p.w] = p.lpY;
+      const dl = 0.5 * (buf[(p.w - p.d1) & mask] + buf[(p.w - p.d2) & mask]);
+      p.w = (p.w + 1) & mask;
+      const S = s * (1 + 1.3 * a) + dl * 0.55 * a, M = m * (1 - 0.12 * a);
+      L[i] = M + S; R[i] = M - S;
+    }
   }
 }
 registerProcessor('si-chain', SiChain);

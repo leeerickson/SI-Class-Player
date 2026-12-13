@@ -37,17 +37,19 @@
   const presetVals = p => Object.fromEntries(FX_KEYS.map((k, i) => [k, p.v[i]]));
   // Surround Wrap needs to know how far apart the speakers look from where you stand (Speaker Angle) and how wide
   // a space should hear it (Seat Width: 0 Focused, 1 Normal, 2 Wide).
+  // angle/seat go to Surround Wrap (seat 0 = focused, strongest; 2 = wide, gentlest); spread = how much Spread (the
+  // wider sound the whole room hears) this setup gets; module false = no Surround Wrap (it is made for speakers).
   const WRAP_SETUPS = [
-    { id: 'pair', name: 'Two speakers at the front', angle: 30, seat: 2, hint: 'Best from the middle of the room, facing the speakers. Elsewhere it sounds wider and more open.' },
-    { id: 'far', name: 'Speakers far apart (room corners)', angle: 45, seat: 2, hint: 'For speakers well apart. Best from the middle of the room.' },
-    { id: 'one', name: 'One Bluetooth speaker or a laptop', angle: 10, seat: 2, hint: 'A stereo Bluetooth speaker or laptop has its two speakers close together. A mono speaker gets only the extra room sound.' },
-    { id: 'phone', name: 'This phone\'s own speakers', angle: 5, seat: 1, hint: 'Hold the phone sideways, facing you.' },
-    { id: 'headphones', name: 'Headphones', angle: 10, seat: 2, hint: 'Surround Wrap is made for speakers. On headphones it just sounds a little wider, so turn it down.' }
+    { id: 'pair', name: 'Two speakers at the front', angle: 30, seat: 1, spread: 0.4, hint: 'The full surround is for the middle of the room, facing the speakers. Everywhere else the music sounds wider.' },
+    { id: 'far', name: 'Speakers far apart (room corners)', angle: 45, seat: 1, spread: 0.3, hint: 'For speakers well apart. The full surround is for the middle of the room.' },
+    { id: 'one', name: 'One Bluetooth speaker or a laptop', angle: 10, seat: 1, spread: 0.85, hint: 'Works on a stereo Bluetooth speaker or a laptop. A speaker that plays in mono cannot play surround at all.' },
+    { id: 'phone', name: 'This phone\'s own speakers', angle: 5, seat: 0, spread: 0.85, hint: 'Hold the phone sideways so both of its speakers play, facing you.' },
+    { id: 'headphones', name: 'Headphones', module: false, spread: 0.75, hint: 'On headphones the music spreads out around you instead of sitting in the middle of your head.' }
   ];
   const DEFAULTS = {
     fixer: { on: true, preset: 'small', ...presetVals(FX_PRESETS[0]) },
     verb: { on: true, mix: 0.12, length: 1.4 },
-    wrap: { on: false, setup: 'pair', amount: 0.6, rear: 0.5, height: 0.3 },
+    wrap: { on: false, setup: 'one', amount: 0.75, rear: 0.5, height: 0.3 },
     autoNext: false
   };
   let S;
@@ -57,7 +59,7 @@
   const save = () => { try { localStorage.setItem('cp-settings', JSON.stringify(S)); } catch (_) {} };
   function engineSettings() {
     const setup = WRAP_SETUPS.find(w => w.id === S.wrap.setup) || WRAP_SETUPS[0];
-    return { fixer: S.fixer, verb: S.verb, wrap: { ...S.wrap, angle: setup.angle, seat: setup.seat } };
+    return { fixer: S.fixer, verb: S.verb, wrap: { ...S.wrap, angle: setup.angle || 10, seat: setup.seat ?? 1, module: setup.module !== false, spread: setup.spread } };
   }
   function applyFx() { Engine.apply(engineSettings()); save(); badge(); }
 
@@ -423,5 +425,5 @@
   /* ---------- start ---------- */
   refreshSongs().then(() => { if (songs[0]) load(songs[0], false); queueWaves(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor) navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.ClassPlayer = { S, Engine, load, get cur() { return cur; }, setSpeed, get songs() { return songs; } }; // for tests
+  window.ClassPlayer = { S, Engine, load, engineSettings, get cur() { return cur; }, setSpeed, get songs() { return songs; } }; // for tests
 })();

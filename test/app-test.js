@@ -116,6 +116,20 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   ok(withFx.mid > 0.01 && orig.mid > 0.01, `sound with and without effects (mid ${withFx.mid.toFixed(3)} / ${orig.mid.toFixed(3)})`);
   ok(Math.abs(withFx.side - orig.side) / Math.max(orig.side, 1e-6) > 0.05 || Math.abs(withFx.mid - orig.mid) / orig.mid > 0.05, `the effects change the sound (side ${withFx.side.toFixed(3)} vs original ${orig.side.toFixed(3)})`);
 
+  // Surround on its own: louder side (wider) with every speaker setup, and the mono sum (the song) about the same
+  const wrapOn = on => page.evaluate(o => { ClassPlayer.S.wrap.on = o; Engine.apply(ClassPlayer.engineSettings()); }, on);
+  await page.evaluate(() => ClassPlayer.load(ClassPlayer.songs[0], true)); // the centred test tone song: hardest case
+  await page.waitForTimeout(800);
+  for (const setup of ['pair', 'one', 'phone', 'headphones']) {
+    await page.evaluate(id => { ClassPlayer.S.wrap.setup = id; }, setup);
+    await wrapOn(false); await page.waitForTimeout(400); const a = await side();
+    await wrapOn(true); await page.waitForTimeout(400); const b = await side();
+    const db = 20 * Math.log10((b.side / b.mid + 1e-9) / (a.side / a.mid + 1e-9));
+    ok(db > 6, `Surround (${setup}) makes the sound clearly wider: side ${db.toFixed(1)} dB more than off`);
+  }
+  await wrapOn(true);
+  await page.evaluate(() => ClassPlayer.load(ClassPlayer.songs[1], true)); await page.waitForTimeout(600);
+
   console.log('Loop and fade');
   await page.click('.tabs button[data-v="vPlay"]');
   await page.evaluate(() => { Engine.audio.currentTime = 1; });

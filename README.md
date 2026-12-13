@@ -14,11 +14,11 @@ Class music for dance teachers, on a phone. Part of the StreamingIdiot studio to
 
 `www/` is the whole app (plain HTML, CSS and JavaScript, no build step):
 
-- `js/engine.js`: the song is decoded into memory and played inside Web Audio: **Signalsmith Stretch** (speed that keeps the pitch, `vendor/SignalsmithStretch.js`, MIT) → **Audio Fixer → Mid Verb → Surround Wrap** → fade → safety limiter → speakers. The three effects run in one audio-thread node, `js/si-chain-worklet.js` (based on the Recital Show Player's si-module-worklet.js); an effect that's off is skipped. If an effect fails, the music plays on without it. Up to 0.2.1 the song played in an `<audio>` element routed into Web Audio, which made music skip on Android, so that path is gone.
+- `js/engine.js`: the song is decoded into memory and played inside Web Audio: **Signalsmith Stretch** (speed that keeps the pitch, `vendor/SignalsmithStretch.js`, MIT) → **Audio Fixer → Mid Verb → Surround Wrap → Spread** → fade → safety limiter → speakers. The three effects run in one audio-thread node, `js/si-chain-worklet.js` (based on the Recital Show Player's si-module-worklet.js); an effect that's off is skipped. If an effect fails, the music plays on without it. Up to 0.2.1 the song played in an `<audio>` element routed into Web Audio, which made music skip on Android, so that path is gone.
 - Sound › Playback › "Phone's own player" plays a plain `<audio>` element with no Web Audio and no effects: a fallback, and a way to tell where a playback problem comes from.
 - `modules/*.wasm`: `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` (Surround Wrap) from the SI-VST-Plugins release (now 1.12.0). To update an effect, replace the file with the one from a newer release.
 - Audio Fixer's simple controls map to the plugin's parameters as in the Recital Show Player (Glue, Tone and Width scale the four bands). Its starting points are the Show Player's presets.
-- Surround Wrap needs the angle of the speakers from the listener and a seat width; the "What's playing the music" choice sets both.
+- Surround = Surround Wrap (virtual speakers, from the Room EQ plugin) plus **Spread** (plain JS in the chain worklet: side boost plus a mono-safe pseudo-stereo from the centre, so the whole room and headphones hear it wider, even on centred songs). Surround Wrap alone is made for one seat between two speakers, which is why it was hard to hear in a classroom (0.3.1). The "What's playing the music" choice sets the speaker angle, seat width and how much Spread; Headphones uses Spread only.
 - `js/store.js`: songs (the files, speed, loop and waveform) are kept in IndexedDB.
 
 The app runs three ways from the same `www/` folder:

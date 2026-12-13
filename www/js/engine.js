@@ -82,7 +82,7 @@ const Engine = (() => {
         await ctx.audioWorklet.addModule('js/si-chain-worklet.js');
         const mods = await Promise.all(Object.keys(MODULES).map(k => loadModule(k).then(m => [k, m])));
         for (const [k, m] of mods) slots[k] = makeSlot(k, m);
-        const want = pending ? { fixer: [fixerVals(pending.fixer), compare || !pending.fixer.on], verb: [verbVals(pending.verb), compare || !pending.verb.on], wrap: [wrapVals(pending.wrap), compare || !pending.wrap.on] } : {};
+        const want = pending ? { fixer: [fixerVals(pending.fixer), compare || !pending.fixer.on], verb: [verbVals(pending.verb), compare || !pending.verb.on], wrap: [wrapVals(pending.wrap), wrapOff(pending.wrap)] } : {};
         const modules = mods.map(([k, m]) => {
           const s = slots[k], [vals, byp] = want[k] || [{}, true];
           const params = Object.entries(vals).filter(([sym]) => sym in s.sym).map(([sym, v]) => { s.vals[sym] = v; return [s.sym[sym], v]; });
@@ -90,7 +90,7 @@ const Engine = (() => {
           return { key: k, module: m.module, params, bypass: byp };
         });
         chain = new AudioWorkletNode(ctx, 'si-chain', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2,
-          channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { modules } });
+          channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { modules, spread: pending ? spreadOf(pending.wrap) : 0 } });
         chain.port.onmessage = e => { const d = e.data || {}; if (d.error && slots[d.key]) { slots[d.key].error = d.error; console.warn(slots[d.key].mod.name, 'stopped:', d.error); } };
         stretch.connect(chain); chain.connect(out);
         chainOk = true;
@@ -219,8 +219,13 @@ const Engine = (() => {
     if (!slots.fixer) return;
     slots.fixer.set(fixerVals(s.fixer)); slots.fixer.setBypass(compare || !s.fixer.on);
     slots.verb.set(verbVals(s.verb)); slots.verb.setBypass(compare || !s.verb.on);
-    slots.wrap.set(wrapVals(s.wrap)); slots.wrap.setBypass(compare || !s.wrap.on);
+    slots.wrap.set(wrapVals(s.wrap)); slots.wrap.setBypass(wrapOff(s.wrap));
+    if (chain) chain.port.postMessage({ key: 'spread', amount: spreadOf(s.wrap) });
   }
+  // Surround = the Room EQ plugin's Surround Wrap (virtual speakers for one seat; not for headphones) plus Spread
+  // (a wider sound the whole room hears). w.spread is how much Spread this speaker setup gets, 0..1.
+  function wrapOff(w) { return compare || !w.on || w.module === false; }
+  function spreadOf(w) { return compare || !w.on ? 0 : cl(w.amount, 0, 1, 0.6) * cl(w.spread, 0, 1, 0.5); }
   // Hold "Original" to hear the song with every effect off (the speed stays).
   function setCompare(on) { compare = !!on; if (pending) apply(pending); }
 
