@@ -1,0 +1,37 @@
+# SI Class Player
+
+Class music for dance teachers, on a phone. Part of the StreamingIdiot studio tools, with the same look as the Recital Show Player.
+
+- **Speed without pitch change.** 50% to 150%, with quick buttons for 75, 85, 90, 100, 110 and 120%. Each song remembers its own speed.
+- **Audio Fixer, Mid Verb and Surround Wrap**, the StreamingIdiot plugins' own processing (the same WebAssembly modules the Recital Show Player runs, built by SI-VST-Plugins from the plugins' DSP code). Hold **Hold to hear the original** to compare.
+- **For class:** a song list kept on the phone (plays with no internet), loop a section (Loop A, Loop B), Fade out, From the top, 10 s back and forward, lock-screen controls, and the screen stays on while music plays where the phone allows it.
+
+| Play | Songs | Sound | Surround |
+|---|---|---|---|
+| ![](docs/class-player-play.jpg) | ![](docs/class-player-songs.jpg) | ![](docs/class-player-sound.jpg) | ![](docs/class-player-surround.jpg) |
+
+## How it works
+
+`www/` is the whole app (plain HTML, CSS and JavaScript, no build step):
+
+- `js/engine.js`: the song plays in an `<audio>` element, whose time-stretch keeps the pitch (`preservesPitch`). Its sound then goes **Audio Fixer → Mid Verb → Surround Wrap → safety limiter → speakers** through Web Audio. Each effect runs on the audio thread in `js/si-module-worklet.js` (from the Recital Show Player). If an effect fails, the music plays on without it.
+- `modules/*.wasm`: `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` (Surround Wrap) from the SI-VST-Plugins release (now 1.12.0). To update an effect, replace the file with the one from a newer release.
+- Audio Fixer's simple controls map to the plugin's parameters as in the Recital Show Player (Glue, Tone and Width scale the four bands). Its starting points are the Show Player's presets.
+- Surround Wrap needs the angle of the speakers from the listener and a seat width; the "What's playing the music" choice sets both.
+- `js/store.js`: songs (the files, speed, loop and waveform) are kept in IndexedDB.
+
+The app runs three ways from the same `www/` folder:
+
+1. **Android and iPhone app** (Capacitor 6): `npm install`, then `npm run android` (opens Android Studio) or `npm run ios` (opens Xcode on a Mac). CI builds a debug APK on every push (Actions → Build → artifact `si-class-player-android`).
+2. **Installable web app**: host `www/` on any HTTPS site and use "Add to Home Screen". `sw.js` keeps it working offline.
+3. **Browser, for development**: `npm run serve`, then open http://localhost:8080.
+
+## Tests
+
+`npm test` runs `test/app-test.js` in Chrome with a phone-sized window: adds songs, plays them through the three effects, checks that 75% and 120% keep a 1 kHz tone at 1 kHz, the loop, fade, compare and that everything is kept after a reload. Set `CHROME=/path/to/chrome` if Chrome isn't at `/usr/bin/google-chrome`.
+
+`node tools/screenshots.js <folder of mp3s> <out>` makes the screenshots above; `npm run icons` redraws the app icons (web, Android, iOS) from `www/icons/*.svg`.
+
+## Licence
+
+GPL-3.0 (see LICENSE), as the Recital Show Player and the SI-VST-Plugins effects it uses. Fonts: Archivo, Inter and JetBrains Mono under the SIL Open Font License (`www/fonts`).

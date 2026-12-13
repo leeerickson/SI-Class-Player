@@ -1,0 +1,323 @@
+// SI Class Player – the page: songs, transport, speed, loop and the three effects.
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  const A = Engine.audio;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const fmt = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), x = Math.floor(s % 60); return `${m}:${String(x).padStart(2, '0')}`; };
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) { if (k === 'class') el.className = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v); }
+    for (const c of kids.flat()) if (c != null) el.append(c);
+    return el;
+  }
+  let toastTimer;
+  function toast(msg, ms = 3000) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms); }
+
+  /* ---------- settings ---------- */
+  // Audio Fixer starting points: the Recital Show Player's presets (same values), worded for class.
+  const FX_KEYS = ['weight', 'air', 'depth', 'glue', 'tone', 'width', 'clean', 'smooth', 'level'];
+  const FX_PRESETS = [
+    { id: 'small', name: 'Phone or Bluetooth speaker', desc: 'Depth makes the bass heard on speakers that can\'t go low', v: [0, 0.2, 0.6, 0.55, 0.1, 1, 0.3, 0.25, 0.4] },
+    { id: 'recital', name: 'All-round', desc: 'A bit of everything: fuller bass, a touch of air, even levels', v: [0.2, 0.25, 0.25, 0.5, 0, 1.1, 0.3, 0.2, 0.4] },
+    { id: 'gentle', name: 'Gentle polish', desc: 'Light touch for music that already sounds good', v: [0.1, 0.15, 0.1, 0.3, 0, 1.05, 0.15, 0.1, 0.2] },
+    { id: 'subs', name: 'Studio system with a subwoofer', desc: 'Weight\'s sub octave for speakers that reach 40 Hz', v: [0.35, 0.25, 0.1, 0.5, 0, 1.15, 0.3, 0.2, 0.4] },
+    { id: 'gym', name: 'Echoey room', desc: 'Less boom and sizzle to bounce around, narrower, cleaner', v: [0.1, 0.1, 0.25, 0.45, -0.15, 0.85, 0.5, 0.4, 0.4] },
+    { id: 'hiphop', name: 'Hip hop / jazz funk', desc: 'Punchy, heavy bass and tight levels', v: [0.45, 0.3, 0.35, 0.65, 0, 1.1, 0.2, 0.2, 0.5] },
+    { id: 'ballet', name: 'Ballet / lyrical', desc: 'Natural and open: little compression, wide', v: [0.1, 0.2, 0.1, 0.25, 0, 1.2, 0.2, 0.15, 0.3] },
+    { id: 'tap', name: 'Tap / acro', desc: 'Keeps the taps crisp: light compression, more air', v: [0.1, 0.35, 0.15, 0.3, 0.1, 1, 0.2, 0.1, 0.3] },
+    { id: 'old', name: 'Old or dull recordings', desc: 'Brings back the top and bottom of tired tracks', v: [0.25, 0.45, 0.3, 0.6, 0.25, 1.1, 0.45, 0.3, 0.6] }
+  ];
+  const presetVals = p => Object.fromEntries(FX_KEYS.map((k, i) => [k, p.v[i]]));
+  // Surround Wrap needs to know how far apart the speakers look from where you stand (Speaker Angle) and how wide
+  // a space should hear it (Seat Width: 0 Focused, 1 Normal, 2 Wide).
+  const WRAP_SETUPS = [
+    { id: 'pair', name: 'Two speakers at the front of the studio', angle: 30, seat: 2, hint: 'Best from the middle of the room, facing the speakers. Elsewhere it sounds wider and more open.' },
+    { id: 'far', name: 'Speakers far apart (room corners)', angle: 45, seat: 2, hint: 'For speakers well apart. Best from the middle of the room.' },
+    { id: 'one', name: 'One Bluetooth speaker or a laptop', angle: 10, seat: 2, hint: 'A stereo Bluetooth speaker or laptop has its two speakers close together. A mono speaker gets only the extra room sound.' },
+    { id: 'phone', name: 'This phone\'s own speakers', angle: 5, seat: 1, hint: 'Hold the phone sideways, facing you.' },
+    { id: 'headphones', name: 'Headphones', angle: 10, seat: 2, hint: 'Surround Wrap is made for speakers. On headphones it just sounds a little wider, so turn it down.' }
+  ];
+  const DEFAULTS = {
+    fixer: { on: true, preset: 'small', ...presetVals(FX_PRESETS[0]) },
+    verb: { on: true, mix: 0.12, length: 1.4 },
+    wrap: { on: false, setup: 'pair', amount: 0.6, rear: 0.5, height: 0.3 },
+    autoNext: false
+  };
+  let S;
+  try { S = JSON.parse(localStorage.getItem('cp-settings')); } catch (_) {}
+  S = { ...DEFAULTS, ...(S || {}) };
+  for (const k of ['fixer', 'verb', 'wrap']) S[k] = { ...DEFAULTS[k], ...(S[k] || {}) };
+  const save = () => { try { localStorage.setItem('cp-settings', JSON.stringify(S)); } catch (_) {} };
+  function engineSettings() {
+    const setup = WRAP_SETUPS.find(w => w.id === S.wrap.setup) || WRAP_SETUPS[0];
+    return { fixer: S.fixer, verb: S.verb, wrap: { ...S.wrap, angle: setup.angle, seat: setup.seat } };
+  }
+  function applyFx() { Engine.apply(engineSettings()); save(); badge(); }
+
+  /* ---------- tabs ---------- */
+  function show(v) {
+    document.querySelectorAll('.view').forEach(s => { s.hidden = s.id !== v; });
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  }
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.v)));
+  $('fxBadge').addEventListener('click', () => show('vSound'));
+  function badge() {
+    const n = ['fixer', 'verb', 'wrap'].filter(k => S[k].on).length;
+    $('fxBadge').textContent = n ? `Sound: ${n} effect${n > 1 ? 's' : ''}` : 'Sound: off';
+    $('fxBadge').classList.toggle('off', !n);
+  }
+
+  /* ---------- songs ---------- */
+  let songs = [], cur = null, url = '';
+  async function refreshSongs() {
+    songs = await Store.list();
+    const ol = $('songList'); ol.replaceChildren();
+    $('songsEmpty').hidden = songs.length > 0;
+    songs.forEach((s, i) => {
+      const li = h('li', { class: cur && cur.id === s.id ? 'cur' : '' },
+        h('button', { type: 'button', class: 'song', onclick: () => load(s, true) },
+          h('span', { class: 'num mono' }, String(i + 1)),
+          h('span', { class: 'sname' }, h('b', null, s.name), h('small', { class: 'muted mono' }, `${s.duration ? fmt(s.duration) : ''}${s.speed && Math.abs(s.speed - 1) > 0.004 ? `  ·  ${Math.round(s.speed * 100)}%` : ''}${s.loop ? '  ·  loop' : ''}`))),
+        h('button', { type: 'button', class: 'mini', 'aria-label': `Move ${s.name} up`, disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, '↑'),
+        h('button', { type: 'button', class: 'mini del', 'aria-label': `Remove ${s.name}`, onclick: () => del(s) }, '✕'));
+      ol.append(li);
+    });
+  }
+  async function move(i, d) {
+    const j = i + d; if (j < 0 || j >= songs.length) return;
+    [songs[i], songs[j]] = [songs[j], songs[i]];
+    await Promise.all(songs.map((s, k) => { s.order = k; return Store.save(s); }));
+    refreshSongs();
+  }
+  async function del(s) {
+    if (!confirm(`Remove "${s.name}" from the app? The file on your phone is not touched.`)) return;
+    if (cur && cur.id === s.id) { A.pause(); A.removeAttribute('src'); A.load(); cur = null; setNow(); }
+    await Store.remove(s.id); refreshSongs();
+  }
+  $('autoNext').checked = !!S.autoNext;
+  $('autoNext').addEventListener('change', e => { S.autoNext = e.target.checked; save(); });
+  $('addFiles').addEventListener('change', async e => {
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length) return;
+    Store.persist();
+    let order = songs.length ? Math.max(...songs.map(s => s.order)) + 1 : 0, added = [];
+    for (const f of files) { try { added.push(await Store.add(f, order++)); } catch (err) { toast(`Couldn't add ${f.name}: ${err.message}`, 5000); } }
+    await refreshSongs();
+    toast(`Added ${added.length} song${added.length === 1 ? '' : 's'}.`);
+    if (!cur && added[0]) load(added[0], false);
+    for (const s of added) await analyse(s); // waveforms, one at a time
+  });
+  // A small waveform (and the length) for each song, worked out once when it's added.
+  async function analyse(s) {
+    try {
+      const blob = await Store.file(s.id); if (!blob) return;
+      const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const buf = await new OAC(1, 1, 44100).decodeAudioData(await blob.arrayBuffer());
+      const N = 400, peaks = new Array(N).fill(0), chs = [];
+      for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+      const step = buf.length / N;
+      for (let i = 0; i < N; i++) {
+        let m = 0; const a = Math.floor(i * step), b = Math.floor((i + 1) * step);
+        for (const d of chs) for (let k = a; k < b; k += 16) { const v = Math.abs(d[k]); if (v > m) m = v; }
+        peaks[i] = Math.round(m * 1000) / 1000;
+      }
+      s.peaks = peaks; s.duration = buf.duration; await Store.save(s);
+      if (cur && cur.id === s.id) { cur.peaks = peaks; cur.duration = buf.duration; drawWave(); }
+      refreshSongs();
+    } catch (err) { console.warn('waveform', s.name, err); }
+  }
+
+  /* ---------- playback ---------- */
+  async function load(s, play) {
+    Engine.cancelFade();
+    cur = s;
+    if (url) URL.revokeObjectURL(url);
+    const blob = await Store.file(s.id);
+    url = URL.createObjectURL(blob);
+    A.src = url; A.load();
+    setSpeed(s.speed || 1, false);
+    loop = s.loop ? { ...s.loop } : null; loopStage = loop ? 2 : 0; loopUi();
+    setNow(); drawWave(); refreshSongs();
+    if (play) { show('vPlay'); await playNow(); }
+  }
+  function setNow() {
+    $('npTitle').textContent = cur ? cur.name : 'No song yet';
+    const i = cur ? songs.findIndex(x => x.id === cur.id) : -1;
+    $('npSub').textContent = cur ? `Song ${i + 1} of ${songs.length}` : 'Add your class music in Songs';
+    if ('mediaSession' in navigator && cur) navigator.mediaSession.metadata = new MediaMetadata({ title: cur.name, artist: 'SI Class Player' });
+  }
+  async function playNow() {
+    if (!cur) { show('vSongs'); toast('Add a song first.'); return; }
+    const started = Engine.start(); // must start from the tap
+    try { await A.play(); } catch (err) { toast(`Can't play this file: ${err.message}`, 5000); return; }
+    const ok = await started;
+    if (ok) applyFx(); else if (Engine.effectsError) toast('The effects could not start, so the music plays without them.', 5000);
+    fxVersions();
+  }
+  function toggle() { if (A.paused) playNow(); else { Engine.cancelFade(); A.pause(); } }
+  $('play').addEventListener('click', toggle);
+  $('back').addEventListener('click', () => { A.currentTime = Math.max(0, A.currentTime - 10); });
+  $('fwd').addEventListener('click', () => { A.currentTime = Math.min(A.duration || 0, A.currentTime + 10); });
+  $('restart').addEventListener('click', () => { A.currentTime = loop && loopStage === 2 ? loop.a : 0; if (A.paused) playNow(); });
+  $('fade').addEventListener('click', async () => { if (A.paused) return; $('fade').disabled = true; await Engine.fadeOut(4); $('fade').disabled = false; });
+  // Keep the screen on while music plays, so the phone doesn't lock in the middle of class (where the phone allows it).
+  let wakeLock = null;
+  async function keepAwake(on) {
+    try {
+      if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+      else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch (_) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !A.paused) keepAwake(true); });
+  A.addEventListener('play', () => { document.body.classList.add('playing'); keepAwake(true); });
+  A.addEventListener('pause', () => { document.body.classList.remove('playing'); keepAwake(false); });
+  A.addEventListener('loadedmetadata', () => {
+    if (cur && !cur.duration && isFinite(A.duration)) { cur.duration = A.duration; Store.save(cur); }
+    tick();
+  });
+  A.addEventListener('ended', () => {
+    if (!S.autoNext || !cur) return;
+    const i = songs.findIndex(x => x.id === cur.id);
+    if (songs[i + 1]) load(songs[i + 1], true);
+  });
+  if ('mediaSession' in navigator) {
+    const ms = navigator.mediaSession, act = (a, f) => { try { ms.setActionHandler(a, f); } catch (_) {} };
+    act('play', playNow); act('pause', () => A.pause());
+    act('seekbackward', () => { A.currentTime = Math.max(0, A.currentTime - 10); });
+    act('seekforward', () => { A.currentTime = Math.min(A.duration || 0, A.currentTime + 10); });
+    act('previoustrack', () => { const i = songs.findIndex(x => cur && x.id === cur.id); if (i > 0) load(songs[i - 1], true); });
+    act('nexttrack', () => { const i = songs.findIndex(x => cur && x.id === cur.id); if (songs[i + 1]) load(songs[i + 1], true); });
+  }
+
+  /* ---------- seek bar, waveform and loop ---------- */
+  let loop = null, loopStage = 0; // 0 none, 1 A set, 2 looping
+  function drawWave() {
+    const cv = $('wave'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    cv.width = Math.max(1, r.width * dpr); cv.height = Math.max(1, r.height * dpr);
+    const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
+    const p = cur && cur.peaks; if (!p) return;
+    const W = cv.width, H = cv.height, bw = W / p.length;
+    g.fillStyle = 'rgba(151,160,184,.55)';
+    for (let i = 0; i < p.length; i++) { const v = Math.max(0.02, p[i]) * H * 0.9; g.fillRect(i * bw, (H - v) / 2, Math.max(1, bw - dpr), v); }
+  }
+  window.addEventListener('resize', drawWave);
+  function tick() {
+    const d = A.duration || (cur && cur.duration) || 0, t = A.currentTime || 0, f = d ? clamp(t / d, 0, 1) : 0;
+    $('played').style.width = `${f * 100}%`; $('head').style.left = `${f * 100}%`;
+    $('tNow').textContent = fmt(t); $('tLeft').textContent = `-${fmt(d - t)}`;
+    if (loop && d) {
+      const b = $('loopBand'); b.hidden = false;
+      const a = loop.a / d, e = loopStage === 2 ? loop.b / d : f;
+      b.style.left = `${Math.min(a, e) * 100}%`; b.style.width = `${Math.abs(e - a) * 100}%`;
+      b.classList.toggle('pending', loopStage === 1);
+    } else $('loopBand').hidden = true;
+  }
+  (function frame() {
+    if (loop && loopStage === 2 && !A.paused && A.currentTime >= loop.b) A.currentTime = loop.a;
+    tick(); requestAnimationFrame(frame);
+  })();
+  const track = $('track');
+  function seekAt(ev) { const r = track.getBoundingClientRect(), d = A.duration || 0; if (d) A.currentTime = clamp((ev.clientX - r.left) / r.width, 0, 1) * d; }
+  track.addEventListener('pointerdown', ev => { track.setPointerCapture(ev.pointerId); seekAt(ev); track.onpointermove = seekAt; });
+  track.addEventListener('pointerup', () => { track.onpointermove = null; });
+  function loopUi() {
+    $('loopBtn').textContent = loopStage === 0 ? 'Loop A' : loopStage === 1 ? 'Loop B' : 'Loop off';
+    $('loopBtn').classList.toggle('active', loopStage > 0);
+  }
+  $('loopBtn').addEventListener('click', () => {
+    if (!cur) return;
+    if (loopStage === 0) { loop = { a: A.currentTime, b: 0 }; loopStage = 1; toast('Loop start set. Tap Loop B where it should go back.'); }
+    else if (loopStage === 1) {
+      const t = A.currentTime;
+      if (t < loop.a + 1) { toast('The loop end must be after the start.'); return; }
+      loop.b = t; loopStage = 2; cur.loop = { ...loop }; Store.save(cur); toast(`Looping ${fmt(loop.a)} to ${fmt(loop.b)}.`);
+      A.currentTime = loop.a;
+    } else { loop = null; loopStage = 0; cur.loop = null; Store.save(cur); toast('Loop off.'); }
+    loopUi(); refreshSongs();
+  });
+
+  /* ---------- speed ---------- */
+  const CHIPS = [75, 85, 90, 100, 110, 120];
+  $('speedChips').replaceChildren(...CHIPS.map(p => h('button', { type: 'button', class: 'chip mono', 'data-p': p, onclick: () => setSpeed(p / 100, true) }, `${p}%`)));
+  function setSpeed(r, keep) {
+    r = Math.round(clamp(r, 0.5, 1.5) * 100) / 100;
+    Engine.setSpeed(r);
+    $('speed').value = Math.round(r * 100); $('speedVal').textContent = `${Math.round(r * 100)}%`;
+    $('speedNote').textContent = r === 1 ? 'Pitch stays the same' : `${r < 1 ? 'Slower' : 'Faster'}, same pitch`;
+    document.querySelectorAll('#speedChips .chip').forEach(c => c.classList.toggle('on', +c.dataset.p === Math.round(r * 100)));
+    if (keep && cur) { cur.speed = r; clearTimeout(setSpeed.t); setSpeed.t = setTimeout(() => { Store.save(cur); refreshSongs(); }, 400); }
+  }
+  $('speed').addEventListener('input', e => setSpeed(e.target.value / 100, true));
+  $('slower').addEventListener('click', () => setSpeed(A.playbackRate - 0.01, true));
+  $('faster').addEventListener('click', () => setSpeed(A.playbackRate + 0.01, true));
+
+  /* ---------- compare ---------- */
+  const cmp = $('compare');
+  const cmpOn = e => { e.preventDefault(); Engine.setCompare(true); cmp.classList.add('on'); cmp.textContent = 'Original sound'; };
+  const cmpOff = () => { Engine.setCompare(false); cmp.classList.remove('on'); cmp.textContent = 'Hold to hear the original'; };
+  cmp.addEventListener('pointerdown', cmpOn); cmp.addEventListener('pointerup', cmpOff); cmp.addEventListener('pointercancel', cmpOff); cmp.addEventListener('pointerleave', cmpOff);
+
+  /* ---------- Sound tab ---------- */
+  function slider(o) {
+    const val = h('span', { class: 'sv mono' });
+    const inp = h('input', { type: 'range', min: o.min, max: o.max, step: o.step || 0.01, 'aria-label': o.label });
+    const refresh = () => { const v = o.get(); inp.value = v; val.textContent = o.fmt ? o.fmt(v) : `${Math.round(v * 100)}%`; };
+    inp.addEventListener('input', () => { o.set(+inp.value); refresh(); });
+    refresh();
+    const el = h('label', { class: 'slider' }, h('span', { class: 'sl-top' }, h('b', null, o.label), val), inp, o.desc ? h('small', { class: 'muted' }, o.desc) : null);
+    el.refresh = refresh;
+    return el;
+  }
+  function fxCard(key, on) {
+    $(`${key}On`).checked = !!S[key].on;
+    $(`fx${key[0].toUpperCase()}${key.slice(1)}`).classList.toggle('off', !S[key].on);
+    $(`${key}On`).onchange = e => { S[key].on = e.target.checked; fxCard(key); applyFx(); };
+  }
+  // Moving a slider of an effect that's off turns it on, so the change can be heard.
+  const wake = key => { if (!S[key].on) { S[key].on = true; fxCard(key); toast(`${{ fixer: 'Audio Fixer', verb: 'Mid Verb', wrap: 'Surround Wrap' }[key]} turned on.`); } };
+  const fixerSl = [
+    ['weight', 'Weight', 'Deeper bass: an octave below plus its harmonics'],
+    ['depth', 'Depth', 'Bass you can hear on small speakers'],
+    ['air', 'Air', 'Sparkle and clarity on top'],
+    ['glue', 'Glue', 'Evens out loud and quiet parts'],
+    ['clean', 'Clean', 'Takes out rumble, hum and hiss'],
+    ['level', 'Level', 'Keeps every song about as loud as the last']
+  ].map(([k, label, desc]) => slider({ label, desc, min: 0, max: 1, get: () => S.fixer[k], set: v => { wake('fixer'); S.fixer[k] = v; S.fixer.preset = ''; presetSync(); applyFx(); } }));
+  $('fixerSliders').replaceChildren(...fixerSl);
+  function presetSync() {
+    const sel = $('fixerPreset');
+    if (!sel.options.length) sel.replaceChildren(h('option', { value: '' }, 'Your own settings'), ...FX_PRESETS.map(p => h('option', { value: p.id }, p.name)));
+    const p = FX_PRESETS.find(q => FX_KEYS.every(k => Math.abs((+S.fixer[k] || 0) - presetVals(q)[k]) < 0.006));
+    sel.value = p ? p.id : '';
+  }
+  $('fixerPreset').addEventListener('change', e => {
+    const p = FX_PRESETS.find(q => q.id === e.target.value); if (!p) return;
+    Object.assign(S.fixer, presetVals(p), { preset: p.id }); wake('fixer');
+    fixerSl.forEach(s => s.refresh()); applyFx(); toast(p.desc);
+  });
+  $('verbSliders').replaceChildren(
+    slider({ label: 'Amount', desc: 'How much room sound is added', min: 0, max: 0.5, get: () => S.verb.mix, set: v => { wake('verb'); S.verb.mix = v; applyFx(); } }),
+    slider({ label: 'Length', desc: 'How long the room sound rings on', min: 0.5, max: 4, step: 0.1, fmt: v => `${(+v).toFixed(1)} s`, get: () => S.verb.length, set: v => { wake('verb'); S.verb.length = v; applyFx(); } }));
+  $('wrapSliders').replaceChildren(
+    slider({ label: 'Surround', desc: 'How much the sound wraps around the room', min: 0, max: 1, get: () => S.wrap.amount, set: v => { wake('wrap'); S.wrap.amount = v; applyFx(); } }),
+    slider({ label: 'Behind', desc: 'Sound from behind you', min: 0, max: 1, get: () => S.wrap.rear, set: v => { wake('wrap'); S.wrap.rear = v; applyFx(); } }),
+    slider({ label: 'Above', desc: 'Sound from above (the subtlest)', min: 0, max: 1, get: () => S.wrap.height, set: v => { wake('wrap'); S.wrap.height = v; applyFx(); } }));
+  $('wrapSetup').replaceChildren(...WRAP_SETUPS.map(w => h('option', { value: w.id }, w.name)));
+  $('wrapSetup').value = S.wrap.setup;
+  const wrapHint = () => { $('wrapHint').textContent = (WRAP_SETUPS.find(w => w.id === S.wrap.setup) || WRAP_SETUPS[0]).hint; };
+  $('wrapSetup').addEventListener('change', e => { S.wrap.setup = e.target.value; wrapHint(); applyFx(); });
+  wrapHint();
+  function fxVersions() {
+    const list = Engine.effects();
+    $('fxVersions').textContent = list.length ? list.map(e => `${e.name} ${e.version}${e.error ? ' (stopped)' : ''}`).join(' · ') + ' · from the StreamingIdiot plugins'
+      : Engine.effectsError ? `The effects could not start: ${Engine.effectsError}` : 'Effects start when you first play a song.';
+  }
+  ['fixer', 'verb', 'wrap'].forEach(k => fxCard(k));
+  presetSync(); badge();
+
+  /* ---------- start ---------- */
+  refreshSongs().then(() => { if (songs[0]) load(songs[0], false); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor) navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.ClassPlayer = { S, Engine, load, get cur() { return cur; }, setSpeed, get songs() { return songs; } }; // for tests
+})();

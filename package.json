@@ -1,0 +1,24 @@
+{
+  "name": "si-class-player",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SI Class Player: class music for dance teachers, with speed that keeps the pitch, Audio Fixer, Mid Verb and Surround Wrap.",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "test": "node test/app-test.js",
+    "icons": "node tools/icons.js",
+    "serve": "npx http-server www -p 8080 -c-1",
+    "sync": "npx cap sync",
+    "android": "npx cap sync android && npx cap open android",
+    "ios": "npx cap sync ios && npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "6.2.0",
+    "@capacitor/core": "6.2.0",
+    "@capacitor/ios": "6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.0",
+    "playwright": "^1.66.0"
+  }
+}

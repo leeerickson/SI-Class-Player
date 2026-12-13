@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Class Player</string>
+    <string name="title_activity_main">Class Player</string>
+    <string name="package_name">com.streamingidiot.classplayer</string>
+    <string name="custom_url_scheme">com.streamingidiot.classplayer</string>
+</resources>

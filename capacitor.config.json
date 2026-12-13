@@ -1,0 +1,8 @@
+{
+  "appId": "com.streamingidiot.classplayer",
+  "appName": "Class Player",
+  "webDir": "www",
+  "backgroundColor": "#0E1119",
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never", "backgroundColor": "#0E1119" }
+}
