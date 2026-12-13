@@ -27,7 +27,7 @@ jobs:
         with:
           name: si-class-player-android
           path: android/app/build/outputs/apk/debug/app-debug.apk
-      - name: Release on main (once per package.json version): attach the APK
+      - name: Release on main, once per package.json version, with the APK
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
