@@ -14,7 +14,8 @@ Class music for dance teachers, on a phone. Part of the StreamingIdiot studio to
 
 `www/` is the whole app (plain HTML, CSS and JavaScript, no build step):
 
-- `js/engine.js`: the song plays in an `<audio>` element, whose time-stretch keeps the pitch (`preservesPitch`). Its sound then goes **Audio Fixer → Mid Verb → Surround Wrap → safety limiter → speakers** through Web Audio. Each effect runs on the audio thread in `js/si-module-worklet.js` (from the Recital Show Player). If an effect fails, the music plays on without it.
+- `js/engine.js`: the song is decoded into memory and played inside Web Audio: **Signalsmith Stretch** (speed that keeps the pitch, `vendor/SignalsmithStretch.js`, MIT) → **Audio Fixer → Mid Verb → Surround Wrap** → fade → safety limiter → speakers. The three effects run in one audio-thread node, `js/si-chain-worklet.js` (based on the Recital Show Player's si-module-worklet.js); an effect that's off is skipped. If an effect fails, the music plays on without it. Up to 0.2.1 the song played in an `<audio>` element routed into Web Audio, which made music skip on Android, so that path is gone.
+- Sound › Playback › "Phone's own player" plays a plain `<audio>` element with no Web Audio and no effects: a fallback, and a way to tell where a playback problem comes from.
 - `modules/*.wasm`: `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` (Surround Wrap) from the SI-VST-Plugins release (now 1.12.0). To update an effect, replace the file with the one from a newer release.
 - Audio Fixer's simple controls map to the plugin's parameters as in the Recital Show Player (Glue, Tone and Width scale the four bands). Its starting points are the Show Player's presets.
 - Surround Wrap needs the angle of the speakers from the listener and a seat width; the "What's playing the music" choice sets both.

@@ -1,6 +1,6 @@
 {
   "name": "si-class-player",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "SI Class Player: class music for dance teachers, with speed that keeps the pitch, Audio Fixer, Mid Verb and Surround Wrap.",
   "license": "GPL-3.0-only",

@@ -110,7 +110,7 @@
       setTimeout(() => { if (btn.isConnected) { btn.classList.remove('ask'); btn.replaceChildren(icon('x')); } }, 4000);
       return;
     }
-    if (cur && cur.id === s.id) { A.pause(); A.removeAttribute('src'); A.load(); cur = null; setNow(); }
+    if (cur && cur.id === s.id) { A.pause(); cur = null; setNow(); }
     await Store.remove(s.id); refreshSongs();
   }
   $('autoNext').checked = !!S.autoNext;
@@ -160,17 +160,25 @@
   }
 
   /* ---------- playback ---------- */
+  // Open a song. The smooth engine decodes it into memory first (a second or two); play waits for that.
+  let loading = null;
   async function load(s, play) {
     Engine.cancelFade();
     cur = s;
-    if (url) URL.revokeObjectURL(url);
-    const blob = await Store.file(s.id);
-    url = URL.createObjectURL(blob);
-    A.src = url; A.load();
     setSpeed(s.speed || 1, false);
     loop = s.loop ? { ...s.loop } : null; loopStage = loop ? 2 : 0; loopUi();
     setNow(); drawWave(true); refreshSongs();
-    if (play) { show('vPlay'); await playNow(); }
+    if (play) show('vPlay');
+    document.body.classList.add('preparing'); $('npSub').textContent = 'Preparing the song…';
+    const my = loading = (async () => {
+      const blob = await Store.file(s.id);
+      await A.loadBlob(blob);
+    })();
+    try { await my; } catch (err) { if (loading === my) toast(`Can't open this song: ${err.message}`, 6000); }
+    if (loading !== my || cur !== s) return; // another song was picked meanwhile
+    loading = null; document.body.classList.remove('preparing'); setNow();
+    A.setLoop(loop && loopStage === 2 ? loop : null);
+    if (play) await playNow();
   }
   function setNow() {
     $('npTitle').textContent = cur ? cur.name : 'No song yet';
@@ -197,7 +205,8 @@
   async function playNow() {
     if (!cur) { show('vSongs'); toast('Add a song first.'); return; }
     const started = Engine.start(); // must start from the tap
-    try { await A.play(); } catch (err) { toast(`Can't play this file: ${err.message}`, 5000); return; }
+    if (loading) { try { await loading; } catch (_) { return; } }
+    try { await A.play(); } catch (err) { toast(`Can't play this song: ${err.message}`, 5000); return; }
     const ok = await started;
     if (ok) applyFx(); else if (Engine.effectsError) toast('The effects could not start, so the music plays without them.', 5000);
     fxVersions();
@@ -300,7 +309,6 @@
   let lastTick = 0, lastMeter = 0, seeking = false;
   (function frame(now) {
     requestAnimationFrame(frame);
-    if (loop && loopStage === 2 && !A.paused && A.currentTime >= loop.b) A.currentTime = loop.a;
     if (document.hidden || $('vPlay').hidden) return;
     if (now - lastTick > 120 || seeking) { lastTick = now; tick(); }
     if (now - lastMeter > 50) { lastMeter = now; drawMeter(); }
@@ -321,8 +329,9 @@
       const t = A.currentTime;
       if (t < loop.a + 1) { toast('The loop end must be after the start.'); return; }
       loop.b = t; loopStage = 2; cur.loop = { ...loop }; Store.save(cur); toast(`Looping ${fmt(loop.a)} to ${fmt(loop.b)}.`);
+      A.setLoop(loop);
       A.currentTime = loop.a;
-    } else { loop = null; loopStage = 0; cur.loop = null; Store.save(cur); toast('Loop off.'); }
+    } else { loop = null; loopStage = 0; cur.loop = null; Store.save(cur); A.setLoop(null); toast('Loop off.'); }
     loopUi(); refreshSongs();
   });
 
@@ -404,6 +413,10 @@
     $('fxVersions').textContent = list.length ? list.map(e => `${e.name} ${e.version}${e.error ? ' (stopped)' : ''}`).join(' · ') + ' · from the StreamingIdiot plugins'
       : Engine.effectsError ? `The effects could not start: ${Engine.effectsError}` : 'Effects start when you first play a song.';
   }
+  $('engineSel').value = Engine.mode;
+  $('engineHint').textContent = Engine.mode === 'simple' ? 'The phone\'s own player: no effects, and the speed change is the phone\'s.' : 'Songs are prepared in memory and played with Signalsmith Stretch for the speed, then the effects.';
+  $('fxFixer').hidden = $('fxVerb').hidden = $('fxWrap').hidden = $('flow').hidden = Engine.mode === 'simple';
+  $('engineSel').addEventListener('change', e => { Engine.setMode(e.target.value); A.pause(); location.reload(); });
   ['fixer', 'verb', 'wrap'].forEach(k => fxCard(k));
   presetSync(); badge(); Engine.apply(engineSettings());
 

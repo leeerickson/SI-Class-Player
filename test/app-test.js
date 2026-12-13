@@ -71,6 +71,22 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   await page.waitForTimeout(800);
   const m3 = await measure();
   ok(Math.abs(m3.peakHz - 1000) < 30, `pitch kept at 120%: ${m3.peakHz.toFixed(0)} Hz`);
+  // No gaps: record 3 s of the output at 85% and look for any 10 ms stretch where the steady tone drops away.
+  await page.click('#speedChips .chip[data-p="85"]'); await page.waitForTimeout(800);
+  const gaps = await page.evaluate(() => new Promise(res => {
+    const c = Engine.ctx, sp = c.createScriptProcessor(4096, 2, 2), got = [];
+    sp.onaudioprocess = e => got.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    Engine.analyser.connect(sp); sp.connect(c.destination);
+    setTimeout(() => {
+      sp.disconnect(); Engine.analyser.disconnect(sp);
+      const all = new Float32Array(got.reduce((a, b) => a + b.length, 0)); let o = 0; for (const g of got) { all.set(g, o); o += g.length; }
+      const w = Math.round(c.sampleRate / 100), rms = [];
+      for (let i = 0; i + w <= all.length; i += w) { let s = 0; for (let k = i; k < i + w; k++) s += all[k] * all[k]; rms.push(Math.sqrt(s / w)); }
+      const med = rms.slice().sort((a, b) => a - b)[rms.length >> 1];
+      res({ windows: rms.length, low: rms.filter(r => r < med * 0.5).length, med });
+    }, 3000);
+  }));
+  ok(gaps.windows > 200 && gaps.med > 0.01 && gaps.low === 0, `no gaps at 85% speed: ${gaps.low} of ${gaps.windows} 10 ms windows dropped out`);
   await page.click('#speedChips .chip[data-p="90"]');
   await page.waitForTimeout(500);
   ok(await page.evaluate(() => ClassPlayer.songs[0].speed) === 0.9, 'speed saved with the song');
@@ -139,6 +155,22 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   await page.waitForFunction(() => document.querySelectorAll('#songList li').length === 1);
   ok(true, 'second tap removes it');
 
+  console.log("Phone's own player (no effects)");
+  await page.click('.tabs button[data-v="vSound"]');
+  await Promise.all([page.waitForNavigation(), page.selectOption('#engineSel', 'simple')]);
+  await page.waitForFunction(() => window.ClassPlayer && ClassPlayer.songs.length === 1 && Engine.mode === 'simple');
+  ok(await page.$eval('#fxFixer', e => e.hidden), 'effect cards hidden in this mode');
+  await page.click('.tabs button[data-v="vPlay"]');
+  await page.click('#play'); await page.waitForTimeout(600);
+  const st0 = await page.evaluate(() => Engine.audio.currentTime); await page.waitForTimeout(1500);
+  const st1 = await page.evaluate(() => ({ t: Engine.audio.currentTime, r: Engine.audio.playbackRate, p: Engine.audio.paused }));
+  ok(!st1.p && Math.abs((st1.t - st0) / 1.5 - st1.r) < 0.1, `plays at its saved speed ${Math.round(st1.r * 100)}%`);
+  await page.evaluate(() => Engine.audio.pause());
+  await page.click('.tabs button[data-v="vSound"]');
+  await Promise.all([page.waitForNavigation(), page.selectOption('#engineSel', 'smooth')]);
+  await page.waitForFunction(() => window.ClassPlayer && Engine.mode === 'smooth');
+  ok(true, 'back to the smooth engine');
+
   console.log('Without IndexedDB (songs kept in memory)');
   const p2 = await ctx.newPage();
   await p2.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('blocked', 'SecurityError'); } }); });
@@ -150,7 +182,7 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   ok(await p2.evaluate(() => Store.memoryOnly), 'adds and plays a song with IndexedDB blocked');
   await p2.close();
 
-  const real = errors.filter(e => !/Effects could not start/.test(e) || true);
+  const real = errors.filter(e => !/ScriptProcessorNode is deprecated/.test(e));
   ok(real.length === 0, `no page errors${real.length ? ': ' + real.join(' | ') : ''}`);
   await browser.close(); server.close();
   console.log(`\n${pass} passed, ${fail} failed`);

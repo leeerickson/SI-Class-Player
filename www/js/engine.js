@@ -1,10 +1,19 @@
 // SI Class Player – sound engine.
-// The song plays in an <audio> element, which changes speed without changing pitch (preservesPitch, the
-// browser's own time-stretch). Its sound then runs through the StreamingIdiot effect modules, the same
-// WebAssembly files the Recital Show Player uses (built by SI-VST-Plugins from the plugins' own DSP code):
-//   song -> Audio Fixer -> Mid Verb -> Surround Wrap (Room EQ module) -> safety limiter -> speakers
-// All three run on the audio thread in one node (si-chain-worklet.js); an effect that is off is skipped, so it costs
-// nothing. If a module fails, the sound passes by it.
+//
+// Smooth engine (the default): the song is decoded once into memory and played inside Web Audio, with no <audio>
+// element in the path. The speed change that keeps the pitch is Signalsmith Stretch (MIT, vendor/SignalsmithStretch.js,
+// WebAssembly on the audio thread), then the StreamingIdiot effect modules, the same WebAssembly files the Recital Show
+// Player uses (built by SI-VST-Plugins from the plugins' own DSP code):
+//   song -> Signalsmith Stretch -> [Audio Fixer -> Mid Verb -> Surround Wrap] -> fade/volume -> safety limiter -> speakers
+// The three effects run in one audio-thread node (si-chain-worklet.js); an effect that is off is skipped.
+// (0.2.1 and earlier played an <audio> element through createMediaElementSource; on Android phones that bridge made the
+// music skip, so it's no longer used.)
+//
+// Simple engine (Sound > Playback): the phone's own player, a plain <audio> element with its own speed change and no
+// Web Audio at all, so no effects. For phones the smooth engine is too much for, and to tell where a problem comes from.
+//
+// Both engines give the page the same small player object: paused, currentTime, duration, playbackRate, play(),
+// pause(), loadBlob(), setLoop(), and the events play, pause, ended, loadedmetadata.
 'use strict';
 const Engine = (() => {
   const MODULES = {
@@ -13,20 +22,14 @@ const Engine = (() => {
     wrap: { id: 'si.roomeq', file: 'modules/si-room-eq.wasm' }
   };
   const WASI = { wasi_snapshot_preview1: { fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0, proc_exit: () => 0 } };
-  const audio = new Audio();
-  audio.preload = 'auto';
-  audio.crossOrigin = 'anonymous';
-  setPreservePitch(true);
-
-  let ctx = null, starting = null, out = null, compare = false;
-  const slots = {};
   const cl = (v, a, b, d) => { v = +v; return isFinite(v) ? Math.max(a, Math.min(b, v)) : d; };
+  let mode = 'smooth';
+  try { if (localStorage.getItem('cp-engine') === 'simple') mode = 'simple'; } catch (_) {}
 
-  function setPreservePitch(on) {
-    audio.preservesPitch = on; audio.mozPreservesPitch = on; audio.webkitPreservesPitch = on;
-  }
+  let ctx = null, starting = null, out = null, compare = false, chain = null, stretch = null;
+  const slots = {};
 
-  // Read a module's name, version and parameters on the page (the worklet gets the compiled module).
+  /* ---------- the effect modules ---------- */
   async function loadModule(key) {
     const m = MODULES[key];
     const bytes = await (await fetch(m.file)).arrayBuffer();
@@ -41,67 +44,149 @@ const Engine = (() => {
     for (let i = 0, n = e.si_param_count(); i < n; i++) params.push({ symbol: str(e.si_param_symbol(i)), flags: e.si_param_flags(i) });
     return { module, id, name: str(e.si_name()), version: str(e.si_version()), params };
   }
-
-  // One effect inside the shared chain node: named parameters and click-free bypass, sent to the audio thread.
-  let chain = null;
   function makeSlot(key, mod) {
     const sym = {}; mod.params.forEach((p, i) => { sym[p.symbol] = i; });
-    const s = { key, mod, vals: {}, bypass: true, error: '' };
+    const s = { key, mod, sym, vals: {}, bypass: true, error: '' };
     s.set = vals => {
       const list = [];
       for (const [k, v] of Object.entries(vals)) if (k in sym && s.vals[k] !== v) { s.vals[k] = v; list.push([sym[k], v]); }
       if (list.length && chain) chain.port.postMessage({ key, set: list });
     };
     s.setBypass = on => { on = !!on; if (on !== s.bypass) { s.bypass = on; if (chain) chain.port.postMessage({ key, bypass: on }); } };
-    s.reset = () => chain && chain.port.postMessage({ key, reset: true });
     s.info = () => ({ name: mod.name, version: mod.version, error: s.error });
     return s;
   }
 
-  // Start the sound (needs a tap first on phones). Safe to call many times.
+  // Start Web Audio (needs a tap first on phones). Safe to call many times. Resolves true when the effects run.
   function start() {
+    if (mode === 'simple') return Promise.resolve(false);
     if (ctx) { if (ctx.state !== 'running') ctx.resume(); return starting; }
     const AC = window.AudioContext || window.webkitAudioContext;
     ctx = new AC({ latencyHint: 'playback' });
     ctx.resume();
     starting = (async () => {
-      const src = ctx.createMediaElementSource(audio);
-      // Safety limiter: Weight, Air and the reverb add level, so nothing clips on the way out.
-      const lim = ctx.createDynamicsCompressor();
+      const lim = ctx.createDynamicsCompressor(); // safety limiter: Weight, Air and the reverb add level
       lim.threshold.value = -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
       out = ctx.createGain();
       const analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.75;
-      lim.connect(out); out.connect(analyser); analyser.connect(ctx.destination);
+      out.connect(lim); lim.connect(analyser); analyser.connect(ctx.destination);
       Engine.analyser = analyser;
+      // the stretcher (needed to play at all)
+      await ctx.audioWorklet.addModule('vendor/SignalsmithStretch.js');
+      stretch = await SignalsmithStretch(ctx);
+      if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) await stretch.configure({ preset: 'cheaper' });
+      stretch.setUpdateInterval(0.05, t => player._time(t));
+      // the effects (if they fail, the music plays without them)
       let chainOk = false;
       try {
         await ctx.audioWorklet.addModule('js/si-chain-worklet.js');
         const mods = await Promise.all(Object.keys(MODULES).map(k => loadModule(k).then(m => [k, m])));
         for (const [k, m] of mods) slots[k] = makeSlot(k, m);
-        // Start each effect with its settings already in place, so nothing glides or clicks at the start.
-        const want = pending ? { fixer: [fixerVals(pending.fixer), !pending.fixer.on], verb: [verbVals(pending.verb), !pending.verb.on], wrap: [wrapVals(pending.wrap), !pending.wrap.on] } : {};
+        const want = pending ? { fixer: [fixerVals(pending.fixer), compare || !pending.fixer.on], verb: [verbVals(pending.verb), compare || !pending.verb.on], wrap: [wrapVals(pending.wrap), compare || !pending.wrap.on] } : {};
         const modules = mods.map(([k, m]) => {
-          const s = slots[k], [vals, byp] = want[k] || [{}, true], idx = {};
-          m.params.forEach((p, i) => { idx[p.symbol] = i; });
-          const params = Object.entries(vals).filter(([sym]) => sym in idx).map(([sym, v]) => { s.vals[sym] = v; return [idx[sym], v]; });
+          const s = slots[k], [vals, byp] = want[k] || [{}, true];
+          const params = Object.entries(vals).filter(([sym]) => sym in s.sym).map(([sym, v]) => { s.vals[sym] = v; return [s.sym[sym], v]; });
           s.bypass = byp;
           return { key: k, module: m.module, params, bypass: byp };
         });
         chain = new AudioWorkletNode(ctx, 'si-chain', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2,
           channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { modules } });
         chain.port.onmessage = e => { const d = e.data || {}; if (d.error && slots[d.key]) { slots[d.key].error = d.error; console.warn(slots[d.key].mod.name, 'stopped:', d.error); } };
-        src.connect(chain); chain.connect(lim);
+        stretch.connect(chain); chain.connect(out);
         chainOk = true;
       } catch (err) {
         console.warn('Effects could not start; playing without them.', err);
         Engine.effectsError = String(err && err.message || err);
-        src.connect(lim);
+        stretch.connect(out);
       }
-      if (chainOk && pending) apply(pending);
       return chainOk;
     })();
+    starting.catch(err => { Engine.startError = String(err && err.message || err); });
     return starting;
   }
+
+  /* ---------- the player the page uses ---------- */
+  const player = (() => {
+    if (mode === 'simple') {
+      const a = new Audio(); a.preload = 'auto';
+      a.preservesPitch = a.mozPreservesPitch = a.webkitPreservesPitch = true;
+      let url = '', loopAB = null;
+      a.loadBlob = async blob => { if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob); a.src = url; a.load(); };
+      a.setLoop = (lp) => { loopAB = lp; };
+      a.addEventListener('timeupdate', () => { if (loopAB && a.currentTime >= loopAB.b) a.currentTime = loopAB.a; });
+      a._time = () => {};
+      return a;
+    }
+    // Smooth engine: song decoded in memory, played by the stretcher.
+    const p = new EventTarget();
+    let paused = true, dur = 0, rate = 1, pos = 0, posAt = 0, loaded = null, loopAB = null, token = 0;
+    const emit = n => p.dispatchEvent(new Event(n));
+    // Where the song is now: the stretcher reports its input time 20 times a second; between reports, count on.
+    const now = () => paused ? pos : Math.min(dur, pos + (ctx ? Math.max(0, ctx.currentTime - posAt) * rate : 0));
+    p._time = t => {
+      if (paused) return;
+      pos = t; posAt = ctx.currentTime;
+      if (loopAB && t >= loopAB.a && t <= loopAB.b + 0.05) return; // the stretcher loops by itself
+      if (dur && t >= dur - 0.02) { paused = true; pos = dur; stretch.schedule({ active: false }); emit('pause'); emit('ended'); }
+    };
+    Object.defineProperties(p, {
+      paused: { get: () => paused },
+      duration: { get: () => dur },
+      currentTime: { get: now, set: t => {
+        t = cl(t, 0, dur || 0, 0); pos = t; posAt = ctx ? ctx.currentTime : 0;
+        if (stretch && loaded) stretch.schedule({ input: t, output: ctx.currentTime });
+      } },
+      playbackRate: { get: () => rate, set: r => {
+        pos = now(); posAt = ctx ? ctx.currentTime : 0; rate = r;
+        if (stretch && loaded) stretch.schedule(paused ? { rate: r } : { rate: r, input: pos, output: ctx.currentTime });
+      } }
+    });
+    p.defaultPlaybackRate = 1;
+    // Decode the song (once) and hand it to the stretcher. A newer load cancels an older one still decoding.
+    p.loadBlob = async blob => {
+      const my = ++token;
+      if (!paused) p.pause();
+      pos = 0; dur = 0; loaded = null; loopAB = null;
+      const ok = await start().catch(() => false);
+      if (!stretch) throw new Error(Engine.startError || 'the player could not start');
+      const data = await blob.arrayBuffer();
+      if (my !== token) return;
+      const buf = await new Promise((res, rej) => ctx.decodeAudioData(data, res, rej));
+      if (my !== token) return;
+      await stretch.dropBuffers();
+      const chans = []; for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c));
+      if (chans.length === 1) chans.push(chans[0]);
+      await stretch.addBuffers(chans.slice(0, 2));
+      if (my !== token) return;
+      loaded = blob; dur = buf.duration;
+      stretch.schedule({ active: false, input: 0, rate, loopStart: 0, loopEnd: 0 });
+      emit('loadedmetadata');
+      return ok;
+    };
+    p.play = async () => {
+      await start();
+      if (!stretch) throw new Error(Engine.startError || 'the player could not start');
+      if (!loaded) throw new Error('the song is still being prepared');
+      if (ctx.state !== 'running') await ctx.resume();
+      if (pos >= dur - 0.05) pos = 0;
+      paused = false; posAt = ctx.currentTime;
+      stretch.schedule({ active: true, input: pos, rate, output: ctx.currentTime });
+      emit('play');
+    };
+    p.pause = () => {
+      if (paused) return;
+      pos = now(); paused = true;
+      if (stretch) stretch.schedule({ active: false });
+      emit('pause');
+    };
+    // Loop A to B, done by the stretcher itself (seamless). null turns it off.
+    p.setLoop = lp => {
+      loopAB = lp;
+      if (stretch && loaded) stretch.schedule(lp ? { loopStart: lp.a, loopEnd: lp.b } : { loopStart: 0, loopEnd: 0 });
+    };
+    p._time = p._time.bind(p);
+    return p;
+  })();
 
   /* ---------- settings to module parameters ---------- */
   // The Audio Fixer's simple view, mapped as the Recital Show Player does (engine.js applyFx): Glue, Tone and Width
@@ -139,25 +224,31 @@ const Engine = (() => {
   // Hold "Original" to hear the song with every effect off (the speed stays).
   function setCompare(on) { compare = !!on; if (pending) apply(pending); }
 
-  /* ---------- playback ---------- */
+  /* ---------- fade ---------- */
   let fadeTimer = null;
   function setVolume(v, secs = 0.05) {
-    if (!out) { audio.volume = v; return; }
+    if (!out) return;
     const t = ctx.currentTime; out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t);
     out.gain.linearRampToValueAtTime(v, t + secs);
   }
   // Fade out over a few seconds, then pause and put the volume back.
   function fadeOut(secs = 4) {
     return new Promise(res => {
-      if (audio.paused) return res();
+      if (player.paused) return res();
       clearTimeout(fadeTimer);
-      if (!out) { audio.pause(); return res(); }
+      if (!out) { // simple engine: step the element's volume
+        const t0 = performance.now();
+        const stepV = () => { const k = (performance.now() - t0) / (secs * 1000); if (k >= 1) { player.pause(); player.volume = 1; return res(); } player.volume = Math.max(0, 1 - k); fadeTimer = setTimeout(stepV, 50); };
+        return stepV();
+      }
       setVolume(0, secs);
-      fadeTimer = setTimeout(() => { audio.pause(); setVolume(1, 0.02); res(); }, secs * 1000 + 60);
+      fadeTimer = setTimeout(() => { player.pause(); setVolume(1, 0.02); res(); }, secs * 1000 + 60);
     });
   }
-  function cancelFade() { clearTimeout(fadeTimer); setVolume(1, 0.05); }
-  function setSpeed(r) { audio.playbackRate = cl(r, 0.5, 2, 1); audio.defaultPlaybackRate = audio.playbackRate; setPreservePitch(true); }
+  function cancelFade() { clearTimeout(fadeTimer); if (mode === 'simple') player.volume = 1; else setVolume(1, 0.05); }
+  function setSpeed(r) { r = cl(r, 0.5, 2, 1); player.playbackRate = r; if (mode === 'simple') player.defaultPlaybackRate = r; }
   function effects() { return Object.values(slots).map(s => s.info()); }
-  return { audio, start, apply, setCompare, setSpeed, fadeOut, cancelFade, effects, get ready() { return !!slots.fixer; }, get ctx() { return ctx; }, analyser: null, effectsError: '' };
+  function setMode(m) { try { localStorage.setItem('cp-engine', m); } catch (_) {} }
+  return { audio: player, start, apply, setCompare, setSpeed, fadeOut, cancelFade, effects, setMode, get mode() { return mode; },
+    get ready() { return !!slots.fixer; }, get ctx() { return ctx; }, analyser: null, effectsError: '', startError: '' };
 })();
