@@ -27,11 +27,15 @@ jobs:
         with:
           name: si-class-player-android
           path: android/app/build/outputs/apk/debug/app-debug.apk
-      - name: Release (tags v*): attach the APK
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Release on main (once per package.json version): attach the APK
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          V="${GITHUB_REF_NAME#v}"
+          V=$(node -p "require('./package.json').version")
           cp android/app/build/outputs/apk/debug/app-debug.apk "si-class-player-$V.apk"
-          gh release create "$GITHUB_REF_NAME" "si-class-player-$V.apk" --title "SI Class Player $V" --notes-file docs/release-notes.md
+          if gh release view "v$V" >/dev/null 2>&1; then
+            gh release upload "v$V" "si-class-player-$V.apk" --clobber
+          else
+            gh release create "v$V" "si-class-player-$V.apk" --target "$GITHUB_SHA" --title "SI Class Player $V" --notes-file docs/release-notes.md
+          fi
