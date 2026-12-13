@@ -80,7 +80,7 @@
           h('span', { class: 'num mono' }, String(i + 1)),
           h('span', { class: 'sname' }, h('b', null, s.name), h('small', { class: 'muted mono' }, `${s.duration ? fmt(s.duration) : ''}${s.speed && Math.abs(s.speed - 1) > 0.004 ? `  ·  ${Math.round(s.speed * 100)}%` : ''}${s.loop ? '  ·  loop' : ''}`))),
         h('button', { type: 'button', class: 'mini', 'aria-label': `Move ${s.name} up`, disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, '↑'),
-        h('button', { type: 'button', class: 'mini del', 'aria-label': `Remove ${s.name}`, onclick: () => del(s) }, '✕'));
+        h('button', { type: 'button', class: 'mini del', 'aria-label': `Remove ${s.name}`, onclick: e => del(s, e.currentTarget) }, '✕'));
       ol.append(li);
     });
   }
@@ -90,8 +90,14 @@
     await Promise.all(songs.map((s, k) => { s.order = k; return Store.save(s); }));
     refreshSongs();
   }
-  async function del(s) {
-    if (!confirm(`Remove "${s.name}" from the app? The file on your phone is not touched.`)) return;
+  // First tap asks (the button turns into "Remove?"), a second tap within 4 s removes it.
+  async function del(s, btn) {
+    if (!btn.classList.contains('ask')) {
+      btn.classList.add('ask'); btn.textContent = 'Remove?';
+      toast(`Tap Remove? again to take "${s.name}" out of the app. The file on your phone is not touched.`, 4000);
+      setTimeout(() => { if (btn.isConnected) { btn.classList.remove('ask'); btn.textContent = '✕'; } }, 4000);
+      return;
+    }
     if (cur && cur.id === s.id) { A.pause(); A.removeAttribute('src'); A.load(); cur = null; setNow(); }
     await Store.remove(s.id); refreshSongs();
   }

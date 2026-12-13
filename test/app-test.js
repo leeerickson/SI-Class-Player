@@ -131,6 +131,25 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   await page.click('#speedChips .chip[data-p="85"]'); await page.waitForTimeout(1500);
   await shot('1-play-tone.png');
 
+  console.log('Remove a song');
+  await page.click('.tabs button[data-v="vSongs"]');
+  await page.click('#songList li:nth-child(2) .del');
+  ok(await page.$eval('#songList li:nth-child(2) .del', e => e.textContent) === 'Remove?', 'first tap asks');
+  await page.click('#songList li:nth-child(2) .del');
+  await page.waitForFunction(() => document.querySelectorAll('#songList li').length === 1);
+  ok(true, 'second tap removes it');
+
+  console.log('Without IndexedDB (songs kept in memory)');
+  const p2 = await ctx.newPage();
+  await p2.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('blocked', 'SecurityError'); } }); });
+  p2.on('pageerror', e => errors.push('no-idb: ' + e.message));
+  await p2.goto(base);
+  await p2.setInputFiles('#addFiles', [path.join(__dirname, 'media/tone-1k.mp3')]);
+  await p2.waitForFunction(() => document.querySelectorAll('#songList li').length === 1);
+  await p2.click('#play'); await p2.waitForFunction(() => Engine.ready && !Engine.audio.paused, null, { timeout: 10000 });
+  ok(await p2.evaluate(() => Store.memoryOnly), 'adds and plays a song with IndexedDB blocked');
+  await p2.close();
+
   const real = errors.filter(e => !/Effects could not start/.test(e) || true);
   ok(real.length === 0, `no page errors${real.length ? ': ' + real.join(' | ') : ''}`);
   await browser.close(); server.close();

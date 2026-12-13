@@ -90,6 +90,7 @@ input[type="range"]{flex:1; width:100%; accent-color:var(--accent); height:32px;
 .mini{width:36px; height:36px; border-radius:8px; border:1px solid var(--line); background:var(--surface-2); cursor:pointer; flex:none}
 .mini:disabled{opacity:.3}
 .mini.del{color:var(--warn)}
+.mini.del.ask{width:auto; padding:0 10px; font-weight:700; background:var(--warn); color:#1a0b08; border-color:transparent}
 .empty{text-align:center; padding:24px 8px}
 
 /* sound */
