@@ -3,7 +3,8 @@
 // browser's own time-stretch). Its sound then runs through the StreamingIdiot effect modules, the same
 // WebAssembly files the Recital Show Player uses (built by SI-VST-Plugins from the plugins' own DSP code):
 //   song -> Audio Fixer -> Mid Verb -> Surround Wrap (Room EQ module) -> safety limiter -> speakers
-// Each effect runs on the audio thread in si-module-worklet.js. If a module fails, its sound passes straight through.
+// All three run on the audio thread in one node (si-chain-worklet.js); an effect that is off is skipped, so it costs
+// nothing. If a module fails, the sound passes by it.
 'use strict';
 const Engine = (() => {
   const MODULES = {
@@ -41,27 +42,18 @@ const Engine = (() => {
     return { module, id, name: str(e.si_name()), version: str(e.si_version()), params };
   }
 
-  // One effect: an AudioWorkletNode running the module, with click-free bypass and named parameters.
+  // One effect inside the shared chain node: named parameters and click-free bypass, sent to the audio thread.
+  let chain = null;
   function makeSlot(key, mod) {
     const sym = {}; mod.params.forEach((p, i) => { sym[p.symbol] = i; });
-    const s = { key, mod, vals: {}, bypass: true, error: '', meters: {} };
-    s.node = new AudioWorkletNode(ctx, 'si-module', {
-      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2,
-      channelCountMode: 'explicit', channelInterpretation: 'speakers',
-      processorOptions: { module: mod.module, params: [], bypass: true }
-    });
-    s.node.port.onmessage = e => {
-      const d = e.data || {};
-      if (d.meters) for (const [i, v] of d.meters) s.meters[mod.params[i].symbol] = v;
-      if (d.error) { s.error = d.error; console.warn(mod.name, 'stopped:', d.error); }
-    };
+    const s = { key, mod, vals: {}, bypass: true, error: '' };
     s.set = vals => {
       const list = [];
       for (const [k, v] of Object.entries(vals)) if (k in sym && s.vals[k] !== v) { s.vals[k] = v; list.push([sym[k], v]); }
-      if (list.length) s.node.port.postMessage({ set: list });
+      if (list.length && chain) chain.port.postMessage({ key, set: list });
     };
-    s.setBypass = on => { on = !!on; if (on !== s.bypass) { s.bypass = on; s.node.port.postMessage({ bypass: on }); } };
-    s.reset = () => s.node.port.postMessage({ reset: true });
+    s.setBypass = on => { on = !!on; if (on !== s.bypass) { s.bypass = on; if (chain) chain.port.postMessage({ key, bypass: on }); } };
+    s.reset = () => chain && chain.port.postMessage({ key, reset: true });
     s.info = () => ({ name: mod.name, version: mod.version, error: s.error });
     return s;
   }
@@ -83,11 +75,22 @@ const Engine = (() => {
       Engine.analyser = analyser;
       let chainOk = false;
       try {
-        await ctx.audioWorklet.addModule('js/si-module-worklet.js');
+        await ctx.audioWorklet.addModule('js/si-chain-worklet.js');
         const mods = await Promise.all(Object.keys(MODULES).map(k => loadModule(k).then(m => [k, m])));
         for (const [k, m] of mods) slots[k] = makeSlot(k, m);
-        src.connect(slots.fixer.node); slots.fixer.node.connect(slots.verb.node);
-        slots.verb.node.connect(slots.wrap.node); slots.wrap.node.connect(lim);
+        // Start each effect with its settings already in place, so nothing glides or clicks at the start.
+        const want = pending ? { fixer: [fixerVals(pending.fixer), !pending.fixer.on], verb: [verbVals(pending.verb), !pending.verb.on], wrap: [wrapVals(pending.wrap), !pending.wrap.on] } : {};
+        const modules = mods.map(([k, m]) => {
+          const s = slots[k], [vals, byp] = want[k] || [{}, true], idx = {};
+          m.params.forEach((p, i) => { idx[p.symbol] = i; });
+          const params = Object.entries(vals).filter(([sym]) => sym in idx).map(([sym, v]) => { s.vals[sym] = v; return [idx[sym], v]; });
+          s.bypass = byp;
+          return { key: k, module: m.module, params, bypass: byp };
+        });
+        chain = new AudioWorkletNode(ctx, 'si-chain', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2,
+          channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { modules } });
+        chain.port.onmessage = e => { const d = e.data || {}; if (d.error && slots[d.key]) { slots[d.key].error = d.error; console.warn(slots[d.key].mod.name, 'stopped:', d.error); } };
+        src.connect(chain); chain.connect(lim);
         chainOk = true;
       } catch (err) {
         console.warn('Effects could not start; playing without them.', err);
@@ -156,6 +159,5 @@ const Engine = (() => {
   function cancelFade() { clearTimeout(fadeTimer); setVolume(1, 0.05); }
   function setSpeed(r) { audio.playbackRate = cl(r, 0.5, 2, 1); audio.defaultPlaybackRate = audio.playbackRate; setPreservePitch(true); }
   function effects() { return Object.values(slots).map(s => s.info()); }
-  function meter(key, sym, d) { const s = slots[key]; return s && sym in s.meters ? s.meters[sym] : d; }
-  return { audio, start, apply, setCompare, setSpeed, fadeOut, cancelFade, effects, meter, get ready() { return !!slots.fixer; }, get ctx() { return ctx; }, analyser: null, effectsError: '' };
+  return { audio, start, apply, setCompare, setSpeed, fadeOut, cancelFade, effects, get ready() { return !!slots.fixer; }, get ctx() { return ctx; }, analyser: null, effectsError: '' };
 })();

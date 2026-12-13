@@ -124,26 +124,39 @@
     await refreshSongs();
     toast(`Added ${added.length} song${added.length === 1 ? '' : 's'}.`);
     if (!cur && added[0]) load(added[0], false);
-    for (const s of added) await analyse(s); // waveforms, one at a time
+    queueWaves();
   });
   // A small waveform (and the length) for each song, worked out once when it's added.
+  // Waveforms are worked out one song at a time, and only while nothing is playing: decoding a whole song is heavy
+  // work for a phone and could make the music skip.
+  let waving = false;
+  async function queueWaves() {
+    if (waving) return; waving = true;
+    try {
+      for (;;) {
+        if (!A.paused) break;
+        const s = songs.find(x => !x.peaks && !x.noWave); if (!s) break;
+        await analyse(s);
+      }
+    } finally { waving = false; }
+  }
   async function analyse(s) {
     try {
       const blob = await Store.file(s.id); if (!blob) return;
       const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      const buf = await new OAC(1, 1, 44100).decodeAudioData(await blob.arrayBuffer());
+      const buf = await new OAC(1, 1, 8000).decodeAudioData(await blob.arrayBuffer()); // 8 kHz is plenty for a picture
       const N = 400, peaks = new Array(N).fill(0), chs = [];
       for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
       const step = buf.length / N;
       for (let i = 0; i < N; i++) {
         let m = 0; const a = Math.floor(i * step), b = Math.floor((i + 1) * step);
-        for (const d of chs) for (let k = a; k < b; k += 16) { const v = Math.abs(d[k]); if (v > m) m = v; }
+        for (const d of chs) for (let k = a; k < b; k += 2) { const v = Math.abs(d[k]); if (v > m) m = v; }
         peaks[i] = Math.round(m * 1000) / 1000;
       }
       s.peaks = peaks; s.duration = buf.duration; await Store.save(s);
       if (cur && cur.id === s.id) { cur.peaks = peaks; cur.duration = buf.duration; drawWave(true); tags(); }
       refreshSongs();
-    } catch (err) { console.warn('waveform', s.name, err); }
+    } catch (err) { console.warn('waveform', s.name, err); s.noWave = true; }
   }
 
   /* ---------- playback ---------- */
@@ -205,7 +218,7 @@
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !A.paused) keepAwake(true); });
   A.addEventListener('play', () => { document.body.classList.add('playing'); keepAwake(true); });
-  A.addEventListener('pause', () => { document.body.classList.remove('playing'); keepAwake(false); });
+  A.addEventListener('pause', () => { document.body.classList.remove('playing'); keepAwake(false); setTimeout(queueWaves, 1500); });
   A.addEventListener('loadedmetadata', () => {
     if (cur && !cur.duration && isFinite(A.duration)) { cur.duration = A.duration; Store.save(cur); }
     tick();
@@ -232,9 +245,10 @@
     const cv = $('wave'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     const size = `${Math.round(r.width * dpr)}x${Math.round(r.height * dpr)}`;
     const d = A.duration || (cur && cur.duration) || 0, f = d ? clamp((A.currentTime || 0) / d, 0, 1) : 0;
-    if (size === waveSize && Math.abs(f - lastF) < 0.0005 && force !== true) return;
+    const n0 = Math.max(40, Math.floor((r.width * dpr) / (4 * dpr))), bar = Math.floor(f * n0);
+    if (size === waveSize && bar === lastF && force !== true) return;
     if (size !== waveSize) { cv.width = Math.max(1, r.width * dpr); cv.height = Math.max(1, r.height * dpr); waveSize = size; }
-    lastF = f;
+    lastF = bar;
     const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
     const W = cv.width, H = cv.height, p = cur && cur.peaks;
     if (W < 80 || H < 20) { waveSize = ''; return; }
@@ -272,7 +286,7 @@
   window.addEventListener('resize', drawWave);
   function tick() {
     const d = A.duration || (cur && cur.duration) || 0, t = A.currentTime || 0, f = d ? clamp(t / d, 0, 1) : 0;
-    $('head').style.left = `${f * 100}%`; drawWave(); drawMeter();
+    $('head').style.left = `${f * 100}%`; drawWave();
     $('tNow').textContent = fmt(t); $('tLeft').textContent = `-${fmt(d - t)}`;
     if (loop && d) {
       const b = $('loopBand'); b.hidden = false;
@@ -281,14 +295,21 @@
       b.classList.toggle('pending', loopStage === 1);
     } else $('loopBand').hidden = true;
   }
-  (function frame() {
+  // Screen updates are kept light so the phone has time for the music: the times, playhead and waveform about
+  // 8 times a second, the level display about 20, and nothing at all while the Play screen isn't showing.
+  let lastTick = 0, lastMeter = 0, seeking = false;
+  (function frame(now) {
+    requestAnimationFrame(frame);
     if (loop && loopStage === 2 && !A.paused && A.currentTime >= loop.b) A.currentTime = loop.a;
-    tick(); requestAnimationFrame(frame);
-  })();
+    if (document.hidden || $('vPlay').hidden) return;
+    if (now - lastTick > 120 || seeking) { lastTick = now; tick(); }
+    if (now - lastMeter > 50) { lastMeter = now; drawMeter(); }
+  })(0);
   const track = $('track');
   function seekAt(ev) { const r = track.getBoundingClientRect(), d = A.duration || 0; if (d) A.currentTime = clamp((ev.clientX - r.left) / r.width, 0, 1) * d; }
-  track.addEventListener('pointerdown', ev => { track.setPointerCapture(ev.pointerId); seekAt(ev); track.onpointermove = seekAt; });
-  track.addEventListener('pointerup', () => { track.onpointermove = null; });
+  track.addEventListener('pointerdown', ev => { track.setPointerCapture(ev.pointerId); seekAt(ev); track.onpointermove = seekAt; seeking = true; });
+  track.addEventListener('pointerup', () => { track.onpointermove = null; seeking = false; });
+  track.addEventListener('pointercancel', () => { track.onpointermove = null; seeking = false; });
   function loopUi() {
     $('loopLabel').textContent = loopStage === 0 ? 'Loop A' : loopStage === 1 ? 'Loop B' : 'Loop off'; tags();
     $('loopBtn').classList.toggle('active', loopStage > 0);
@@ -384,10 +405,10 @@
       : Engine.effectsError ? `The effects could not start: ${Engine.effectsError}` : 'Effects start when you first play a song.';
   }
   ['fixer', 'verb', 'wrap'].forEach(k => fxCard(k));
-  presetSync(); badge();
+  presetSync(); badge(); Engine.apply(engineSettings());
 
   /* ---------- start ---------- */
-  refreshSongs().then(() => { if (songs[0]) load(songs[0], false); });
+  refreshSongs().then(() => { if (songs[0]) load(songs[0], false); queueWaves(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor) navigator.serviceWorker.register('sw.js').catch(() => {});
   window.ClassPlayer = { S, Engine, load, get cur() { return cur; }, setSpeed, get songs() { return songs; } }; // for tests
 })();
