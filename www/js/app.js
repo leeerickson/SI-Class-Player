@@ -11,6 +11,12 @@
     for (const c of kids.flat()) if (c != null) el.append(c);
     return el;
   }
+  const icon = id => { const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), u = document.createElementNS(NS, 'use'); u.setAttribute('href', `#i-${id}`); svg.append(u); return svg; };
+  // Each song gets its own pair of tape colours for its tile, from its name.
+  const TAPES = ['#F2C200', '#E8508A', '#19A7BC', '#45A852', '#F07B24', '#9A6BF7'];
+  const hash = str => { let x = 0; for (const c of str) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x; };
+  const tapesFor = s => { const k = hash(s.name || s.id); const a = k % 6, b = ((k >>> 3) % 5 + a + 1) % 6, c = ((k >>> 6) % 4 + b + 1) % 6; return [TAPES[a], TAPES[b], TAPES[c === a ? (c + 1) % 6 : c]]; };
+  const initial = s => ((s.name || '').match(/[A-Za-z0-9]/) || ['♪'])[0].toUpperCase();
   let toastTimer;
   function toast(msg, ms = 3000) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms); }
 
@@ -32,7 +38,7 @@
   // Surround Wrap needs to know how far apart the speakers look from where you stand (Speaker Angle) and how wide
   // a space should hear it (Seat Width: 0 Focused, 1 Normal, 2 Wide).
   const WRAP_SETUPS = [
-    { id: 'pair', name: 'Two speakers at the front of the studio', angle: 30, seat: 2, hint: 'Best from the middle of the room, facing the speakers. Elsewhere it sounds wider and more open.' },
+    { id: 'pair', name: 'Two speakers at the front', angle: 30, seat: 2, hint: 'Best from the middle of the room, facing the speakers. Elsewhere it sounds wider and more open.' },
     { id: 'far', name: 'Speakers far apart (room corners)', angle: 45, seat: 2, hint: 'For speakers well apart. Best from the middle of the room.' },
     { id: 'one', name: 'One Bluetooth speaker or a laptop', angle: 10, seat: 2, hint: 'A stereo Bluetooth speaker or laptop has its two speakers close together. A mono speaker gets only the extra room sound.' },
     { id: 'phone', name: 'This phone\'s own speakers', angle: 5, seat: 1, hint: 'Hold the phone sideways, facing you.' },
@@ -64,8 +70,8 @@
   $('fxBadge').addEventListener('click', () => show('vSound'));
   function badge() {
     const n = ['fixer', 'verb', 'wrap'].filter(k => S[k].on).length;
-    $('fxBadge').textContent = n ? `Sound: ${n} effect${n > 1 ? 's' : ''}` : 'Sound: off';
-    $('fxBadge').classList.toggle('off', !n);
+    $('fxBadgeText').textContent = n ? `${n} effect${n > 1 ? 's' : ''}` : 'Effects off';
+    document.querySelectorAll('.cd, #flow span[data-k]').forEach(d => d.classList.toggle('on', !!S[d.dataset.k].on));
   }
 
   /* ---------- songs ---------- */
@@ -74,13 +80,19 @@
     songs = await Store.list();
     const ol = $('songList'); ol.replaceChildren();
     $('songsEmpty').hidden = songs.length > 0;
+    const total = songs.reduce((a, s) => a + (s.duration || 0), 0);
+    $('songCount').textContent = songs.length ? `${songs.length} song${songs.length > 1 ? 's' : ''}${total ? ` · ${fmt(total)}` : ''}` : 'No songs yet';
     songs.forEach((s, i) => {
+      const [c1, c2, c3] = tapesFor(s);
+      const thumb = h('span', { class: 'thumb' }, h('b', null, initial(s)), h('span', { class: 'eq' }, h('i'), h('i'), h('i')));
+      thumb.style.setProperty('--c1', c1); thumb.style.setProperty('--c2', c2); thumb.style.setProperty('--c3', c3);
+      const meta = h('small', { class: 'mono' }, s.duration ? fmt(s.duration) : '…');
+      if (s.speed && Math.abs(s.speed - 1) > 0.004) meta.append('  ·  ', h('span', { class: 's' }, `${Math.round(s.speed * 100)}%`));
+      if (s.loop) meta.append('  ·  ', h('span', { class: 'l' }, 'loop'));
       const li = h('li', { class: cur && cur.id === s.id ? 'cur' : '' },
-        h('button', { type: 'button', class: 'song', onclick: () => load(s, true) },
-          h('span', { class: 'num mono' }, String(i + 1)),
-          h('span', { class: 'sname' }, h('b', null, s.name), h('small', { class: 'muted mono' }, `${s.duration ? fmt(s.duration) : ''}${s.speed && Math.abs(s.speed - 1) > 0.004 ? `  ·  ${Math.round(s.speed * 100)}%` : ''}${s.loop ? '  ·  loop' : ''}`))),
-        h('button', { type: 'button', class: 'mini', 'aria-label': `Move ${s.name} up`, disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, '↑'),
-        h('button', { type: 'button', class: 'mini del', 'aria-label': `Remove ${s.name}`, onclick: e => del(s, e.currentTarget) }, '✕'));
+        h('button', { type: 'button', class: 'song', onclick: () => load(s, true) }, thumb, h('span', { class: 'sname' }, h('b', null, s.name), meta)),
+        h('button', { type: 'button', class: 'mini', 'aria-label': `Move ${s.name} up`, disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, icon('up')),
+        h('button', { type: 'button', class: 'mini del', 'aria-label': `Remove ${s.name}`, onclick: e => del(s, e.currentTarget) }, icon('x')));
       ol.append(li);
     });
   }
@@ -95,7 +107,7 @@
     if (!btn.classList.contains('ask')) {
       btn.classList.add('ask'); btn.textContent = 'Remove?';
       toast(`Tap Remove? again to take "${s.name}" out of the app. The file on your phone is not touched.`, 4000);
-      setTimeout(() => { if (btn.isConnected) { btn.classList.remove('ask'); btn.textContent = '✕'; } }, 4000);
+      setTimeout(() => { if (btn.isConnected) { btn.classList.remove('ask'); btn.replaceChildren(icon('x')); } }, 4000);
       return;
     }
     if (cur && cur.id === s.id) { A.pause(); A.removeAttribute('src'); A.load(); cur = null; setNow(); }
@@ -129,7 +141,7 @@
         peaks[i] = Math.round(m * 1000) / 1000;
       }
       s.peaks = peaks; s.duration = buf.duration; await Store.save(s);
-      if (cur && cur.id === s.id) { cur.peaks = peaks; cur.duration = buf.duration; drawWave(); }
+      if (cur && cur.id === s.id) { cur.peaks = peaks; cur.duration = buf.duration; drawWave(true); tags(); }
       refreshSongs();
     } catch (err) { console.warn('waveform', s.name, err); }
   }
@@ -144,15 +156,31 @@
     A.src = url; A.load();
     setSpeed(s.speed || 1, false);
     loop = s.loop ? { ...s.loop } : null; loopStage = loop ? 2 : 0; loopUi();
-    setNow(); drawWave(); refreshSongs();
+    setNow(); drawWave(true); refreshSongs();
     if (play) { show('vPlay'); await playNow(); }
   }
   function setNow() {
     $('npTitle').textContent = cur ? cur.name : 'No song yet';
     const i = cur ? songs.findIndex(x => x.id === cur.id) : -1;
     $('npSub').textContent = cur ? `Song ${i + 1} of ${songs.length}` : 'Add your class music in Songs';
+    $('artInitial').textContent = cur ? initial(cur) : '♪';
+    const art = $('art'), tp = cur ? tapesFor(cur) : TAPES.slice(0, 3);
+    ['--c1', '--c2', '--c3'].forEach((k, j) => art.style.setProperty(k, tp[j]));
+    $('prev').disabled = !cur || i <= 0; $('next').disabled = !cur || i < 0 || i >= songs.length - 1;
+    tags();
     if ('mediaSession' in navigator && cur) navigator.mediaSession.metadata = new MediaMetadata({ title: cur.name, artist: 'SI Class Player' });
   }
+  function tags() {
+    const t = $('npTags'); t.replaceChildren();
+    if (!cur) return;
+    if (cur.duration) t.append(h('span', { class: 'tag mono' }, fmt(cur.duration)));
+    const sp = Math.round(A.playbackRate * 100);
+    if (sp !== 100) t.append(h('span', { class: 'tag speed mono' }, `${sp}% speed`));
+    if (loop && loopStage === 2) t.append(h('span', { class: 'tag loop mono' }, `loop ${fmt(loop.a)}–${fmt(loop.b)}`));
+  }
+  const step = d => { const i = songs.findIndex(x => cur && x.id === cur.id); const s = songs[i + d]; if (s) load(s, !A.paused); };
+  $('prev').addEventListener('click', () => step(-1));
+  $('next').addEventListener('click', () => step(1));
   async function playNow() {
     if (!cur) { show('vSongs'); toast('Add a song first.'); return; }
     const started = Engine.start(); // must start from the tap
@@ -166,7 +194,7 @@
   $('back').addEventListener('click', () => { A.currentTime = Math.max(0, A.currentTime - 10); });
   $('fwd').addEventListener('click', () => { A.currentTime = Math.min(A.duration || 0, A.currentTime + 10); });
   $('restart').addEventListener('click', () => { A.currentTime = loop && loopStage === 2 ? loop.a : 0; if (A.paused) playNow(); });
-  $('fade').addEventListener('click', async () => { if (A.paused) return; $('fade').disabled = true; await Engine.fadeOut(4); $('fade').disabled = false; });
+  $('fade').addEventListener('click', async () => { if (A.paused) return; const b = $('fade'); b.disabled = true; b.classList.add('busy'); await Engine.fadeOut(4); b.disabled = false; b.classList.remove('busy'); });
   // Keep the screen on while music plays, so the phone doesn't lock in the middle of class (where the phone allows it).
   let wakeLock = null;
   async function keepAwake(on) {
@@ -198,19 +226,53 @@
 
   /* ---------- seek bar, waveform and loop ---------- */
   let loop = null, loopStage = 0; // 0 none, 1 A set, 2 looping
-  function drawWave() {
+  // The waveform: bars in the theme's muted grey, and the part already played in the accent colour.
+  let waveSize = '', lastF = -1;
+  function drawWave(force) {
     const cv = $('wave'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    cv.width = Math.max(1, r.width * dpr); cv.height = Math.max(1, r.height * dpr);
+    const size = `${Math.round(r.width * dpr)}x${Math.round(r.height * dpr)}`;
+    const d = A.duration || (cur && cur.duration) || 0, f = d ? clamp((A.currentTime || 0) / d, 0, 1) : 0;
+    if (size === waveSize && Math.abs(f - lastF) < 0.0005 && force !== true) return;
+    if (size !== waveSize) { cv.width = Math.max(1, r.width * dpr); cv.height = Math.max(1, r.height * dpr); waveSize = size; }
+    lastF = f;
     const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
-    const p = cur && cur.peaks; if (!p) return;
-    const W = cv.width, H = cv.height, bw = W / p.length;
-    g.fillStyle = 'rgba(151,160,184,.55)';
-    for (let i = 0; i < p.length; i++) { const v = Math.max(0.02, p[i]) * H * 0.9; g.fillRect(i * bw, (H - v) / 2, Math.max(1, bw - dpr), v); }
+    const W = cv.width, H = cv.height, p = cur && cur.peaks;
+    if (W < 80 || H < 20) { waveSize = ''; return; }
+    const n = Math.max(40, Math.floor(W / (4 * dpr))), bw = W / n, gap = Math.max(1, bw * 0.35);
+    for (let i = 0; i < n; i++) {
+      let v = 0.04;
+      if (p) { const a = Math.floor(i / n * p.length), b = Math.max(a + 1, Math.floor((i + 1) / n * p.length)); for (let k = a; k < b; k++) v = Math.max(v, p[k] || 0); }
+      const hgt = Math.max(2 * dpr, Math.min(1, v) * (H - 16 * dpr));
+      g.fillStyle = (i + 0.5) / n <= f ? '#8F89FF' : (p ? '#3A4360' : '#272E41');
+      const x = i * bw, y = (H - hgt) / 2, w = bw - gap, rr = Math.max(0, Math.min(w / 2, 2 * dpr));
+      g.beginPath(); g.roundRect ? g.roundRect(x, y, w, hgt, rr) : g.rect(x, y, w, hgt); g.fill();
+    }
+  }
+  // A small live level display on the song's tile, from the player's output.
+  let meterBuf = null;
+  function drawMeter() {
+    const cv = $('meter'), an = Engine.analyser; if (!cv) return;
+    const dpr = window.devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (cv.width !== W) { cv.width = W; cv.height = H; }
+    const g = cv.getContext('2d'); g.clearRect(0, 0, W, H);
+    if (!an || A.paused) return;
+    if (!meterBuf || meterBuf.length !== an.frequencyBinCount) meterBuf = new Uint8Array(an.frequencyBinCount);
+    an.getByteFrequencyData(meterBuf);
+    const N = 14, bw = W / N, grad = g.createLinearGradient(0, H, 0, 0);
+    grad.addColorStop(0, 'rgba(143,137,255,.95)'); grad.addColorStop(1, 'rgba(180,176,255,.6)');
+    g.fillStyle = grad;
+    for (let i = 0; i < N; i++) {
+      const a = Math.floor(Math.pow(i / N, 2) * meterBuf.length * 0.5) + 1, b = Math.floor(Math.pow((i + 1) / N, 2) * meterBuf.length * 0.5) + 2;
+      let m = 0; for (let k = a; k < b; k++) m = Math.max(m, meterBuf[k]);
+      if (m < 8) continue;
+      const hgt = (m / 255) * (H - 6 * dpr), x = i * bw + bw * 0.2, w = bw * 0.6;
+      g.beginPath(); g.roundRect ? g.roundRect(x, H - hgt - 4 * dpr, w, hgt, Math.min(w / 2, 2 * dpr)) : g.rect(x, H - hgt - 4 * dpr, w, hgt); g.fill();
+    }
   }
   window.addEventListener('resize', drawWave);
   function tick() {
     const d = A.duration || (cur && cur.duration) || 0, t = A.currentTime || 0, f = d ? clamp(t / d, 0, 1) : 0;
-    $('played').style.width = `${f * 100}%`; $('head').style.left = `${f * 100}%`;
+    $('head').style.left = `${f * 100}%`; drawWave(); drawMeter();
     $('tNow').textContent = fmt(t); $('tLeft').textContent = `-${fmt(d - t)}`;
     if (loop && d) {
       const b = $('loopBand'); b.hidden = false;
@@ -228,7 +290,7 @@
   track.addEventListener('pointerdown', ev => { track.setPointerCapture(ev.pointerId); seekAt(ev); track.onpointermove = seekAt; });
   track.addEventListener('pointerup', () => { track.onpointermove = null; });
   function loopUi() {
-    $('loopBtn').textContent = loopStage === 0 ? 'Loop A' : loopStage === 1 ? 'Loop B' : 'Loop off';
+    $('loopLabel').textContent = loopStage === 0 ? 'Loop A' : loopStage === 1 ? 'Loop B' : 'Loop off'; tags();
     $('loopBtn').classList.toggle('active', loopStage > 0);
   }
   $('loopBtn').addEventListener('click', () => {
@@ -250,7 +312,8 @@
     r = Math.round(clamp(r, 0.5, 1.5) * 100) / 100;
     Engine.setSpeed(r);
     $('speed').value = Math.round(r * 100); $('speedVal').textContent = `${Math.round(r * 100)}%`;
-    $('speedNote').textContent = r === 1 ? 'Pitch stays the same' : `${r < 1 ? 'Slower' : 'Faster'}, same pitch`;
+    $('speedNote').textContent = r === 1 ? 'Normal speed' : `${r < 1 ? 'Slower' : 'Faster'}, same pitch`;
+    $('speedNote').classList.toggle('on', r !== 1); fillRange($('speed')); tags();
     document.querySelectorAll('#speedChips .chip').forEach(c => c.classList.toggle('on', +c.dataset.p === Math.round(r * 100)));
     if (keep && cur) { cur.speed = r; clearTimeout(setSpeed.t); setSpeed.t = setTimeout(() => { Store.save(cur); refreshSongs(); }, 400); }
   }
@@ -260,15 +323,16 @@
 
   /* ---------- compare ---------- */
   const cmp = $('compare');
-  const cmpOn = e => { e.preventDefault(); Engine.setCompare(true); cmp.classList.add('on'); cmp.textContent = 'Original sound'; };
-  const cmpOff = () => { Engine.setCompare(false); cmp.classList.remove('on'); cmp.textContent = 'Hold to hear the original'; };
+  const cmpOn = e => { e.preventDefault(); Engine.setCompare(true); cmp.classList.add('on'); cmp.lastElementChild.textContent = 'Original sound, no effects'; document.body.classList.add('comparing'); };
+  const cmpOff = () => { Engine.setCompare(false); cmp.classList.remove('on'); cmp.lastElementChild.textContent = 'Hold to hear the original'; document.body.classList.remove('comparing'); };
   cmp.addEventListener('pointerdown', cmpOn); cmp.addEventListener('pointerup', cmpOff); cmp.addEventListener('pointercancel', cmpOff); cmp.addEventListener('pointerleave', cmpOff);
 
   /* ---------- Sound tab ---------- */
+  function fillRange(inp) { const a = +inp.min, b = +inp.max; inp.style.setProperty('--p', `${((+inp.value - a) / (b - a)) * 100}%`); }
   function slider(o) {
     const val = h('span', { class: 'sv mono' });
     const inp = h('input', { type: 'range', min: o.min, max: o.max, step: o.step || 0.01, 'aria-label': o.label });
-    const refresh = () => { const v = o.get(); inp.value = v; val.textContent = o.fmt ? o.fmt(v) : `${Math.round(v * 100)}%`; };
+    const refresh = () => { const v = o.get(); inp.value = v; fillRange(inp); val.textContent = o.fmt ? o.fmt(v) : `${Math.round(v * 100)}%`; };
     inp.addEventListener('input', () => { o.set(+inp.value); refresh(); });
     refresh();
     const el = h('label', { class: 'slider' }, h('span', { class: 'sl-top' }, h('b', null, o.label), val), inp, o.desc ? h('small', { class: 'muted' }, o.desc) : null);
