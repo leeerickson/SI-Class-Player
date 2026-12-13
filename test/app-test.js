@@ -185,6 +185,49 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   await page.waitForFunction(() => window.ClassPlayer && Engine.mode === 'smooth');
   ok(true, 'back to the smooth engine');
 
+  console.log('High quality: untouched at 100% with effects off');
+  {
+    const rate = await page.evaluate(() => { const c = new AudioContext(); const r = c.sampleRate; c.close(); return r; });
+    const n = rate * 12, wav = Buffer.alloc(44 + n * 4); let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff * 2 - 1; };
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 4, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
+    wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 4, 28); wav.writeUInt16LE(4, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 4, 40);
+    for (let i = 0; i < n * 2; i++) wav.writeInt16LE(Math.round(rnd() * 0.6 * 32767), 44 + i * 2);
+    const f = path.join(require('os').tmpdir(), 'hq-noise.wav'); fs.writeFileSync(f, wav);
+    await page.click('.tabs button[data-v="vSongs"]');
+    await page.setInputFiles('#addFiles', [f]);
+    await page.waitForFunction(() => ClassPlayer.songs.length === 2);
+    await page.evaluate(async () => { const S = ClassPlayer.S; S.fixer.on = S.verb.on = S.wrap.on = false; Engine.apply(ClassPlayer.engineSettings()); await ClassPlayer.load(ClassPlayer.songs[1], true); });
+    await page.waitForTimeout(1200);
+    const st = await page.evaluate(() => ({ tags: document.getElementById('npTags').textContent, lim: Engine.limiter, path: Engine.audio.path(), playing: !Engine.audio.paused }));
+    ok(st.tags.includes(`WAV · 16-bit · ${rate / 1000}`), `file quality shown: ${st.tags}`);
+    ok(st.playing && st.path === 'direct' && !st.lim && /untouched/.test(st.tags), `100% plays straight from the file, no limiter (path ${st.path}, limiter ${st.lim})`);
+    const err = await page.evaluate(async () => {
+      const a = Engine.analyser, cap = new Float32Array(a.fftSize); a.getFloatTimeDomainData(cap);
+      const blob = await Store.file(ClassPlayer.cur.id), buf = await Engine.ctx.decodeAudioData(await blob.arrayBuffer());
+      const L = buf.getChannelData(0), R = buf.getChannelData(1), ref = new Float32Array(L.length); for (let i = 0; i < L.length; i++) ref[i] = (L[i] + R[i]) / 2;
+      for (let i = 0; i + cap.length <= ref.length; i++) {
+        let k = 0; while (k < 16 && Math.abs(ref[i + k] - cap[k]) < 1e-6) k++;
+        if (k < 16) continue;
+        let m = 0; for (let j = 0; j < cap.length; j++) m = Math.max(m, Math.abs(ref[i + j] - cap[j])); return m;
+      }
+      return -1;
+    });
+    ok(err >= 0 && err < 1e-6, `output is sample for sample the file (largest difference ${err})`);
+    await page.evaluate(() => ClassPlayer.setSpeed(0.85, false)); await page.waitForTimeout(800);
+    const t0 = await page.evaluate(() => Engine.audio.currentTime); await page.waitForTimeout(1000);
+    const s85 = await page.evaluate(() => ({ t: Engine.audio.currentTime, path: Engine.audio.path() }));
+    ok(s85.path === 'stretch' && Math.abs((s85.t - t0) - 0.85) < 0.15, `85% switches to the stretcher and keeps time (${(s85.t - t0).toFixed(2)} s per second)`);
+    await page.evaluate(() => ClassPlayer.setSpeed(1, false)); await page.waitForTimeout(300);
+    ok(await page.evaluate(() => Engine.audio.path() === 'direct' && !Engine.audio.paused), 'back to 100%: straight from the file again');
+    await page.evaluate(() => { Engine.audio.currentTime = 4; Engine.audio.setLoop({ a: 4, b: 5 }); });
+    let lo = 99, hi = 0; for (let i = 0; i < 16; i++) { await page.waitForTimeout(150); const t = await page.evaluate(() => Engine.audio.currentTime); lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    ok(lo >= 3.95 && hi <= 5.05 && await page.evaluate(() => !Engine.audio.paused), `loop at 100% stays inside 4–5 s (${lo.toFixed(2)}–${hi.toFixed(2)})`);
+    await page.evaluate(() => Engine.audio.setLoop(null));
+    await page.evaluate(() => { const S = ClassPlayer.S; S.fixer.on = true; Engine.apply(ClassPlayer.engineSettings()); });
+    ok(await page.evaluate(() => Engine.limiter && !Engine.untouched), 'an effect on puts the safety limiter in');
+    await page.evaluate(() => Engine.audio.pause());
+  }
+
   console.log('Without IndexedDB (songs kept in memory)');
   const p2 = await ctx.newPage();
   await p2.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('blocked', 'SecurityError'); } }); });

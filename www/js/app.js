@@ -61,7 +61,7 @@
     const setup = WRAP_SETUPS.find(w => w.id === S.wrap.setup) || WRAP_SETUPS[0];
     return { fixer: S.fixer, verb: S.verb, wrap: { ...S.wrap, angle: setup.angle || 10, seat: setup.seat ?? 1, module: setup.module !== false, spread: setup.spread } };
   }
-  function applyFx() { Engine.apply(engineSettings()); save(); badge(); }
+  function applyFx() { Engine.apply(engineSettings()); save(); badge(); tags(); }
 
   /* ---------- tabs ---------- */
   function show(v) {
@@ -174,9 +174,15 @@
     document.body.classList.add('preparing'); $('npSub').textContent = 'Preparing the song…';
     const my = loading = (async () => {
       const blob = await Store.file(s.id);
+      if (!s.fmt && blob) FileInfo.probe(blob, s.duration).then(r => { s.fmt = FileInfo.label(r); s.lossless = r.lossless; s.alac = r.codec === 'ALAC'; Store.save(s); if (cur === s) tags(); }).catch(() => {});
       await A.loadBlob(blob);
+      if (s.fmt && !s.lossless && /kbps/.test(s.fmt) && A.duration) { // bit rate needs the real length
+        const r = await FileInfo.probe(blob, A.duration).catch(() => null); if (r) { s.fmt = FileInfo.label(r); Store.save(s); }
+      }
     })();
-    try { await my; } catch (err) { if (loading === my) toast(`Can't open this song: ${err.message}`, 6000); }
+    try { await my; } catch (err) {
+      if (loading === my) toast(s.alac ? 'This is an Apple Lossless (ALAC) file, which Android can\'t play. Convert it to FLAC: same quality.' : `Can't open this song: ${err.message}`, 7000);
+    }
     if (loading !== my || cur !== s) return; // another song was picked meanwhile
     loading = null; document.body.classList.remove('preparing'); setNow();
     A.setLoop(loop && loopStage === 2 ? loop : null);
@@ -197,6 +203,8 @@
     const t = $('npTags'); t.replaceChildren();
     if (!cur) return;
     if (cur.duration) t.append(h('span', { class: 'tag mono' }, fmt(cur.duration)));
+    if (cur.fmt) t.append(h('span', { class: 'tag mono' + (cur.lossless ? ' hq' : ''), title: cur.lossless ? 'Lossless file' : 'Compressed file' }, cur.fmt));
+    if (Engine.mode === 'smooth' && Engine.untouched) t.append(h('span', { class: 'tag pure mono', title: '100% speed and every effect off: the song plays exactly as it is in the file' }, 'untouched'));
     const sp = Math.round(A.playbackRate * 100);
     if (sp !== 100) t.append(h('span', { class: 'tag speed mono' }, `${sp}% speed`));
     if (loop && loopStage === 2) t.append(h('span', { class: 'tag loop mono' }, `loop ${fmt(loop.a)}–${fmt(loop.b)}`));
@@ -211,7 +219,7 @@
     try { await A.play(); } catch (err) { toast(`Can't play this song: ${err.message}`, 5000); return; }
     const ok = await started;
     if (ok) applyFx(); else if (Engine.effectsError) toast('The effects could not start, so the music plays without them.', 5000);
-    fxVersions();
+    fxVersions(); engineHint(); tags();
   }
   function toggle() { if (A.paused) playNow(); else { Engine.cancelFade(); A.pause(); } }
   $('play').addEventListener('click', toggle);
@@ -416,7 +424,12 @@
       : Engine.effectsError ? `The effects could not start: ${Engine.effectsError}` : 'Effects start when you first play a song.';
   }
   $('engineSel').value = Engine.mode;
-  $('engineHint').textContent = Engine.mode === 'simple' ? 'The phone\'s own player: no effects, and the speed change is the phone\'s.' : 'Songs are prepared in memory and played with Signalsmith Stretch for the speed, then the effects.';
+  const engineHint = () => { $('engineHint').textContent = Engine.mode === 'simple' ? 'The phone\'s own player: no effects, and the speed change is the phone\'s.'
+    : 'Songs play from memory at full precision. At 100% they play straight from the file\'s samples; other speeds use Signalsmith Stretch'
+      + (Engine.stretchQuality ? ` (${Engine.stretchQuality === 'high' ? 'high quality' : 'lighter setting for this phone'})` : '')
+      + '. With every effect off nothing else touches the sound; with effects on, a safety limiter catches peaks.'
+      + (Engine.ctx ? ` Output ${(Engine.ctx.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz.` : ''); };
+  engineHint();
   $('fxFixer').hidden = $('fxVerb').hidden = $('fxWrap').hidden = $('flow').hidden = Engine.mode === 'simple';
   $('engineSel').addEventListener('change', e => { Engine.setMode(e.target.value); A.pause(); location.reload(); });
   ['fixer', 'verb', 'wrap'].forEach(k => fxCard(k));
