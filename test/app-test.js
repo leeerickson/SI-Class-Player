@@ -94,6 +94,7 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   console.log('Surround and compare');
   await page.click('.tabs button[data-v="vSound"]');
   await page.click('#fxWrap .switch');
+  await page.click('#fxFixer .fx-open'); await page.click('#fxPlayback .fx-open');
   ok(await page.evaluate(() => ClassPlayer.S.wrap.on), 'Surround Wrap on');
   await page.selectOption('#fixerPreset', 'hiphop');
   ok(await page.evaluate(() => ClassPlayer.S.fixer.weight) === 0.45, 'Audio Fixer preset applied');
@@ -200,7 +201,7 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
     await page.waitForTimeout(1200);
     const st = await page.evaluate(() => ({ tags: document.getElementById('npTags').textContent, lim: Engine.limiter, path: Engine.audio.path(), playing: !Engine.audio.paused }));
     ok(st.tags.includes(`WAV · 16-bit · ${rate / 1000}`), `file quality shown: ${st.tags}`);
-    ok(st.playing && st.path === 'direct' && !st.lim && /untouched/.test(st.tags), `100% plays straight from the file, no limiter (path ${st.path}, limiter ${st.lim})`);
+    ok(st.playing && st.path === 'direct' && !st.lim && /untouched/i.test(st.tags), `100% plays straight from the file, no limiter (path ${st.path}, limiter ${st.lim})`);
     const err = await page.evaluate(async () => {
       const a = Engine.analyser, cap = new Float32Array(a.fftSize); a.getFloatTimeDomainData(cap);
       const blob = await Store.file(ClassPlayer.cur.id), buf = await Engine.ctx.decodeAudioData(await blob.arrayBuffer());
@@ -213,6 +214,12 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
       return -1;
     });
     ok(err >= 0 && err < 1e-6, `output is sample for sample the file (largest difference ${err})`);
+    const rms = () => page.evaluate(() => { const a = Engine.analyser, b = new Float32Array(a.fftSize); a.getFloatTimeDomainData(b); let s = 0; for (const v of b) s += v * v; return Math.sqrt(s / b.length); });
+    const r1 = await rms(); await page.evaluate(() => ClassPlayer.setVol(0.5)); await page.waitForTimeout(300); const r2 = await rms();
+    const dropDb = 20 * Math.log10(r1 / r2);
+    ok(Math.abs(dropDb - 12) < 2 && await page.$eval('#volVal', e => e.textContent) === '50%', `volume slider at 50% turns the sound down ${dropDb.toFixed(1)} dB`);
+    ok(await page.evaluate(() => localStorage.getItem('cp-volume') === '0.5' && !Engine.untouched), 'volume kept for next time');
+    await page.evaluate(() => ClassPlayer.setVol(1));
     await page.evaluate(() => ClassPlayer.setSpeed(0.85, false)); await page.waitForTimeout(800);
     const t0 = await page.evaluate(() => Engine.audio.currentTime); await page.waitForTimeout(1000);
     const s85 = await page.evaluate(() => ({ t: Engine.audio.currentTime, path: Engine.audio.path() }));

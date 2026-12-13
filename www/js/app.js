@@ -85,16 +85,17 @@
     const total = songs.reduce((a, s) => a + (s.duration || 0), 0);
     $('songCount').textContent = songs.length ? `${songs.length} song${songs.length > 1 ? 's' : ''}${total ? ` · ${fmt(total)}` : ''}` : 'No songs yet';
     songs.forEach((s, i) => {
-      const [c1, c2, c3] = tapesFor(s);
-      const thumb = h('span', { class: 'thumb' }, h('b', null, initial(s)), h('span', { class: 'eq' }, h('i'), h('i'), h('i')));
-      thumb.style.setProperty('--c1', c1); thumb.style.setProperty('--c2', c2); thumb.style.setProperty('--c3', c3);
+      const [c1] = tapesFor(s);
+      const num = h('span', { class: 'num mono' }, h('b', null, String(i + 1)), h('span', { class: 'eq' }, h('i'), h('i'), h('i')));
       const meta = h('small', { class: 'mono' }, s.duration ? fmt(s.duration) : '…');
-      if (s.speed && Math.abs(s.speed - 1) > 0.004) meta.append('  ·  ', h('span', { class: 's' }, `${Math.round(s.speed * 100)}%`));
-      if (s.loop) meta.append('  ·  ', h('span', { class: 'l' }, 'loop'));
+      if (s.fmt) meta.append(h('span', { class: s.lossless ? 'f hq' : 'f' }, s.fmt.split(' · ')[0]));
+      if (s.speed && Math.abs(s.speed - 1) > 0.004) meta.append(h('span', { class: 's' }, `${Math.round(s.speed * 100)}%`));
+      if (s.loop) meta.append(h('span', { class: 'l' }, 'loop'));
       const li = h('li', { class: cur && cur.id === s.id ? 'cur' : '' },
-        h('button', { type: 'button', class: 'song', onclick: () => load(s, true) }, thumb, h('span', { class: 'sname' }, h('b', null, s.name), meta)),
+        h('button', { type: 'button', class: 'song', onclick: () => load(s, true) }, num, h('span', { class: 'sname' }, h('b', null, s.name), meta)),
         h('button', { type: 'button', class: 'mini', 'aria-label': `Move ${s.name} up`, disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, icon('up')),
         h('button', { type: 'button', class: 'mini del', 'aria-label': `Remove ${s.name}`, onclick: e => del(s, e.currentTarget) }, icon('x')));
+      li.style.setProperty('--c1', c1);
       ol.append(li);
     });
   }
@@ -199,15 +200,12 @@
     tags();
     if ('mediaSession' in navigator && cur) navigator.mediaSession.metadata = new MediaMetadata({ title: cur.name, artist: 'SI Class Player' });
   }
+  // Under the title: the file's quality, and "untouched" when nothing changes the sound. Speed and loop show in their own controls.
   function tags() {
     const t = $('npTags'); t.replaceChildren();
     if (!cur) return;
-    if (cur.duration) t.append(h('span', { class: 'tag mono' }, fmt(cur.duration)));
-    if (cur.fmt) t.append(h('span', { class: 'tag mono' + (cur.lossless ? ' hq' : ''), title: cur.lossless ? 'Lossless file' : 'Compressed file' }, cur.fmt));
-    if (Engine.mode === 'smooth' && Engine.untouched) t.append(h('span', { class: 'tag pure mono', title: '100% speed and every effect off: the song plays exactly as it is in the file' }, 'untouched'));
-    const sp = Math.round(A.playbackRate * 100);
-    if (sp !== 100) t.append(h('span', { class: 'tag speed mono' }, `${sp}% speed`));
-    if (loop && loopStage === 2) t.append(h('span', { class: 'tag loop mono' }, `loop ${fmt(loop.a)}–${fmt(loop.b)}`));
+    if (cur.fmt) t.append(h('span', { class: 'tag' + (cur.lossless ? ' hq' : ''), title: cur.lossless ? 'Lossless file' : 'Compressed file' }, cur.fmt));
+    if (Engine.mode === 'smooth' && Engine.untouched) t.append(h('span', { class: 'tag pure', title: '100% speed, full volume and every effect off: the song plays exactly as it is in the file' }, 'Untouched'));
   }
   const step = d => { const i = songs.findIndex(x => cur && x.id === cur.id); const s = songs[i + d]; if (s) load(s, !A.paused); };
   $('prev').addEventListener('click', () => step(-1));
@@ -283,23 +281,30 @@
   }
   // A small live level display on the song's tile, from the player's output.
   let meterBuf = null;
+  // Output level under the volume slider: segments from -48 to 0 dBFS, green, then yellow from -12, pink from -3,
+  // with a peak hold that falls back slowly.
+  let peakHold = 0, peakAt = 0;
   function drawMeter() {
     const cv = $('meter'), an = Engine.analyser; if (!cv) return;
     const dpr = window.devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (!W || !H) return;
     if (cv.width !== W) { cv.width = W; cv.height = H; }
     const g = cv.getContext('2d'); g.clearRect(0, 0, W, H);
-    if (!an || A.paused) return;
-    if (!meterBuf || meterBuf.length !== an.frequencyBinCount) meterBuf = new Uint8Array(an.frequencyBinCount);
-    an.getByteFrequencyData(meterBuf);
-    const N = 14, bw = W / N, grad = g.createLinearGradient(0, H, 0, 0);
-    grad.addColorStop(0, 'rgba(143,137,255,.95)'); grad.addColorStop(1, 'rgba(180,176,255,.6)');
-    g.fillStyle = grad;
+    let lvl = 0;
+    if (an && !A.paused) {
+      if (!meterBuf || meterBuf.length !== an.fftSize) meterBuf = new Float32Array(an.fftSize);
+      an.getFloatTimeDomainData(meterBuf);
+      let pk = 0; for (let i = 0; i < meterBuf.length; i++) { const v = Math.abs(meterBuf[i]); if (v > pk) pk = v; }
+      lvl = pk > 0 ? clamp((20 * Math.log10(pk) + 48) / 48, 0, 1) : 0;
+    }
+    const now = performance.now();
+    if (lvl >= peakHold) { peakHold = lvl; peakAt = now; } else if (now - peakAt > 900) peakHold = Math.max(lvl, peakHold - 0.02);
+    const N = 32, gap = 2 * dpr, sw = (W - gap * (N - 1)) / N;
     for (let i = 0; i < N; i++) {
-      const a = Math.floor(Math.pow(i / N, 2) * meterBuf.length * 0.5) + 1, b = Math.floor(Math.pow((i + 1) / N, 2) * meterBuf.length * 0.5) + 2;
-      let m = 0; for (let k = a; k < b; k++) m = Math.max(m, meterBuf[k]);
-      if (m < 8) continue;
-      const hgt = (m / 255) * (H - 6 * dpr), x = i * bw + bw * 0.2, w = bw * 0.6;
-      g.beginPath(); g.roundRect ? g.roundRect(x, H - hgt - 4 * dpr, w, hgt, Math.min(w / 2, 2 * dpr)) : g.rect(x, H - hgt - 4 * dpr, w, hgt); g.fill();
+      const at = (i + 0.5) / N, dB = at * 48 - 48, lit = at <= lvl, hold = Math.abs(at - peakHold) < 0.5 / N && peakHold > 0.02;
+      const c = dB > -3 ? '#E8508A' : dB > -12 ? '#F2C200' : '#45A852';
+      g.fillStyle = lit || hold ? c : 'rgba(255,255,255,.07)';
+      g.fillRect(i * (sw + gap), 0, sw, H);
     }
   }
   window.addEventListener('resize', drawWave);
@@ -438,5 +443,34 @@
   /* ---------- start ---------- */
   refreshSongs().then(() => { if (songs[0]) load(songs[0], false); queueWaves(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor) navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.ClassPlayer = { S, Engine, load, engineSettings, get cur() { return cur; }, setSpeed, get songs() { return songs; } }; // for tests
+  /* ---------- volume ---------- */
+  let vol = 1, volBefore = 1;
+  try { const v = parseFloat(localStorage.getItem('cp-volume')); if (isFinite(v)) vol = clamp(v, 0, 1); } catch (_) {}
+  function setVol(v, keep = true) {
+    vol = clamp(v, 0, 1); Engine.setMaster(vol);
+    $('volume').value = Math.round(vol * 100); fillRange($('volume'));
+    $('volVal').textContent = vol === 0 ? 'Muted' : `${Math.round(vol * 100)}%`;
+    $('mute').classList.toggle('on', vol === 0); $('mute').setAttribute('aria-label', vol === 0 ? 'Unmute' : 'Mute');
+    if (keep) try { localStorage.setItem('cp-volume', String(vol)); } catch (_) {}
+    tags();
+  }
+  $('volume').addEventListener('input', e => setVol(e.target.value / 100));
+  $('mute').addEventListener('click', () => { if (vol > 0) { volBefore = vol; setVol(0); } else setVol(volBefore || 0.8); });
+  setVol(vol, false);
+
+  /* ---------- effect cards open and close (remembered) ---------- */
+  let openCards = [];
+  try { openCards = JSON.parse(localStorage.getItem('cp-open') || '[]'); } catch (_) {}
+  document.querySelectorAll('.fx').forEach(card => {
+    const btn = card.querySelector('.fx-open');
+    const set = o => { card.classList.toggle('open', o); btn.setAttribute('aria-expanded', String(o)); };
+    set(openCards.includes(card.id));
+    btn.addEventListener('click', () => {
+      const o = !card.classList.contains('open'); set(o);
+      openCards = openCards.filter(x => x !== card.id).concat(o ? [card.id] : []);
+      try { localStorage.setItem('cp-open', JSON.stringify(openCards)); } catch (_) {}
+    });
+  });
+
+  window.ClassPlayer = { S, Engine, load, engineSettings, setVol, get cur() { return cur; }, setSpeed, get songs() { return songs; } }; // for tests
 })();

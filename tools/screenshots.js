@@ -18,12 +18,13 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
   await p.evaluate(() => { Engine.audio.currentTime = 31; });
   await p.click('#loopBtn'); await p.evaluate(() => { Engine.audio.currentTime = 47; }); await p.click('#loopBtn');
   await p.evaluate(() => { Engine.audio.currentTime = 39; });
-  await p.click('#speedChips .chip[data-p="85"]');
+  await p.click('#speedChips .chip[data-p="85"]'); await p.evaluate(() => ClassPlayer.setVol(0.8));
   await p.waitForTimeout(1500); await p.evaluate(() => { document.getElementById('toast').hidden = true; });
   await shot('class-player-play.jpg');
   await p.click('.tabs button[data-v="vSongs"]'); await shot('class-player-songs.jpg');
   await p.click('.tabs button[data-v="vSound"]'); await shot('class-player-sound.jpg');
-  await p.click('#fxWrap .switch'); await p.evaluate(() => { document.getElementById('toast').hidden = true; document.getElementById('fxWrap').scrollIntoView(); });
+  await p.click('#fxFixer .fx-open'); await shot('class-player-sound-open.jpg'); await p.click('#fxFixer .fx-open');
+  await p.click('#fxWrap .switch'); await p.click('#fxWrap .fx-open'); await p.evaluate(() => { document.getElementById('toast').hidden = true; document.getElementById('fxWrap').scrollIntoView(); });
   await shot('class-player-surround.jpg');
   await b.close(); server.close();
 })().catch(e => { console.error(e); process.exit(1); });

@@ -29,7 +29,7 @@ const Engine = (() => {
   let mode = 'smooth';
   try { if (localStorage.getItem('cp-engine') === 'simple') mode = 'simple'; } catch (_) {}
 
-  let ctx = null, starting = null, out = null, compare = false, chain = null, stretch = null, bus = null, lim = null, post = null, limOn = null;
+  let master = 1, masterGain = 1, ctx = null, starting = null, out = null, compare = false, chain = null, stretch = null, bus = null, lim = null, post = null, limOn = null;
   const slots = {};
 
   /* ---------- the effect modules ---------- */
@@ -73,7 +73,7 @@ const Engine = (() => {
       lim = ctx.createDynamicsCompressor();
       lim.threshold.value = -1; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.25;
       out = ctx.createGain(); bus = ctx.createGain();
-      post = ctx.createGain(); // after the limiter, or straight from out
+      post = ctx.createGain(); post.gain.value = masterGain; // the volume slider: after the limiter, or straight from out
       const analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.75;
       lim.connect(post); post.connect(analyser); analyser.connect(ctx.destination);
       routeLimiter();
@@ -318,17 +318,25 @@ const Engine = (() => {
       clearTimeout(fadeTimer);
       if (!out) { // simple engine: step the element's volume
         const t0 = performance.now();
-        const stepV = () => { const k = (performance.now() - t0) / (secs * 1000); if (k >= 1) { player.pause(); player.volume = 1; return res(); } player.volume = Math.max(0, 1 - k); fadeTimer = setTimeout(stepV, 50); };
+        const stepV = () => { const k = (performance.now() - t0) / (secs * 1000); if (k >= 1) { player.pause(); player.volume = master * master; return res(); } player.volume = master * master * Math.max(0, 1 - k); fadeTimer = setTimeout(stepV, 50); };
         return stepV();
       }
       setVolume(0, secs);
       fadeTimer = setTimeout(() => { player.pause(); setVolume(1, 0.02); res(); }, secs * 1000 + 60);
     });
   }
-  function cancelFade() { clearTimeout(fadeTimer); if (mode === 'simple') player.volume = 1; else setVolume(1, 0.05); }
+  function cancelFade() { clearTimeout(fadeTimer); if (mode === 'simple') player.volume = master * master; else setVolume(1, 0.05); }
+  // The volume slider (0..1, a gentle curve so the low end isn't crowded). Kept apart from the fade.
+  function setMaster(v) {
+    master = cl(v, 0, 1, 1);
+    const g = master * master; // perceptual: 50% on the slider is about -12 dB
+    if (mode === 'simple') { player.volume = g; return; }
+    if (post) { const t = ctx.currentTime; post.gain.cancelScheduledValues(t); post.gain.setValueAtTime(post.gain.value, t); post.gain.linearRampToValueAtTime(g, t + 0.04); }
+    masterGain = g;
+  }
   function setSpeed(r) { r = cl(r, 0.5, 2, 1); player.playbackRate = r; if (mode === 'simple') player.defaultPlaybackRate = r; }
   function effects() { return Object.values(slots).map(s => s.info()); }
   function setMode(m) { try { localStorage.setItem('cp-engine', m); } catch (_) {} }
-  return { audio: player, start, apply, get limiter() { return !!limOn; }, get untouched() { return mode === 'smooth' && player.path() === 'direct' && !anyEffect() && !!chain; }, setCompare, setSpeed, fadeOut, cancelFade, effects, setMode, get mode() { return mode; },
+  return { audio: player, start, apply, get limiter() { return !!limOn; }, get untouched() { return mode === 'smooth' && player.path() === 'direct' && !anyEffect() && !!chain && master === 1; }, setMaster, get volume() { return master; }, setCompare, setSpeed, fadeOut, cancelFade, effects, setMode, get mode() { return mode; },
     get ready() { return !!slots.fixer; }, get ctx() { return ctx; }, analyser: null, effectsError: '', startError: '', stretchQuality: '' };
 })();

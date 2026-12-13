@@ -29,6 +29,8 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.2a4 4 0 0 1 0 5.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-ear" viewBox="0 0 24 24"><path d="M6 8.5a6 6 0 1 1 12 0c0 3.5-3 4.5-3 7.5a3 3 0 0 1-6 0M9.5 9a2.5 2.5 0 0 1 5 0c0 1.2-1 1.6-1.6 2.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
 
@@ -39,14 +41,10 @@
 
 <main>
   <!-- PLAY -->
-  <section class="view" id="vPlay">
-    <div class="hero">
-      <div class="art" id="art" aria-hidden="true"><canvas id="meter"></canvas><span class="art-i" id="artInitial">♪</span></div>
-      <div class="now">
-        <div class="eyebrow" id="npSub">Add your class music in Songs</div>
-        <div class="title" id="npTitle">No song yet</div>
-        <div class="tags" id="npTags"></div>
-      </div>
+  <section class="view play-view" id="vPlay">
+    <div class="now">
+      <div class="now-meta"><span id="npSub">Add your class music in Songs</span><span class="tags" id="npTags"></span></div>
+      <div class="title" id="npTitle">No song yet</div>
     </div>
 
     <div class="seek">
@@ -57,6 +55,7 @@
         <div class="played" id="played" hidden></div>
       </div>
       <div class="times mono"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
+      <span class="art" id="art" hidden><span id="artInitial"></span></span>
     </div>
 
     <div class="transport">
@@ -67,26 +66,38 @@
       <button class="tb sm" id="next" type="button" aria-label="Next song"><svg><use href="#i-next"/></svg></button>
     </div>
 
-    <div class="actions">
+    <div class="actions" role="group" aria-label="Song actions">
       <button class="act" id="restart" type="button"><svg><use href="#i-top"/></svg><span>From the top</span></button>
       <button class="act" id="fade" type="button"><svg><use href="#i-fade"/></svg><span>Fade out</span></button>
       <button class="act" id="loopBtn" type="button"><svg><use href="#i-loop"/></svg><span id="loopLabel">Loop A</span></button>
     </div>
 
-    <div class="card speed">
-      <div class="speed-top">
-        <div><div class="label">Speed</div><div class="speedval mono"><span id="speedVal">100%</span></div></div>
-        <div class="pitch" id="speedNote">Pitch stays the same</div>
+    <div class="console">
+      <div class="strip">
+        <div class="strip-head">
+          <span class="strip-name">Speed</span>
+          <span class="pitch" id="speedNote">Normal speed</span>
+          <span class="strip-val mono" id="speedVal">100%</span>
+        </div>
+        <div class="speed-row">
+          <button class="round" id="slower" type="button" aria-label="Slower">−</button>
+          <div class="rangewrap"><input type="range" id="speed" min="50" max="150" step="1" value="100" aria-label="Speed"></div>
+          <button class="round" id="faster" type="button" aria-label="Faster">+</button>
+        </div>
+        <div class="chips" id="speedChips"></div>
       </div>
-      <div class="speed-row">
-        <button class="round" id="slower" type="button" aria-label="Slower">−</button>
-        <div class="rangewrap"><input type="range" id="speed" min="50" max="150" step="1" value="100" aria-label="Speed"><div class="ticks" aria-hidden="true"><span>50</span><span>75</span><span class="mid">100</span><span>125</span><span>150</span></div></div>
-        <button class="round" id="faster" type="button" aria-label="Faster">+</button>
+      <div class="strip">
+        <div class="strip-head">
+          <span class="strip-name">Volume</span>
+          <span class="strip-val mono" id="volVal">100%</span>
+        </div>
+        <div class="vol-row">
+          <button class="round ghost" id="mute" type="button" aria-label="Mute"><svg><use href="#i-vol"/></svg></button>
+          <div class="rangewrap"><input type="range" id="volume" min="0" max="100" step="1" value="100" aria-label="Volume"><canvas id="meter" aria-hidden="true"></canvas></div>
+        </div>
       </div>
-      <div class="chips" id="speedChips"></div>
+      <button class="compare" id="compare" type="button"><svg><use href="#i-ear"/></svg><span>Hold to hear the original</span></button>
     </div>
-
-    <button class="compare" id="compare" type="button"><svg><use href="#i-ear"/></svg><span>Hold to hear the original</span></button>
   </section>
 
   <!-- SONGS -->
@@ -96,8 +107,8 @@
       <label class="btn primary" for="addFiles"><svg><use href="#i-plus"/></svg>Add songs</label>
       <input type="file" id="addFiles" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.oga,.opus,.webm" multiple hidden>
     </div>
-    <label class="row-toggle"><span><b>Play the next song when one ends</b><small class="muted">Off: the music stops after each song</small></span><span class="switch"><input type="checkbox" id="autoNext"><span></span></span></label>
     <ol class="songs" id="songList"></ol>
+    <label class="row-toggle"><span><b>Play the next song when one ends</b><small class="muted">Off: the music stops after each song</small></span><span class="switch"><input type="checkbox" id="autoNext"><span></span></span></label>
     <div class="empty" id="songsEmpty">
       <div class="empty-i"><svg><use href="#i-note"/></svg></div>
       <p><b>No songs yet</b></p>
@@ -111,32 +122,40 @@
     <div class="flow" id="flow" aria-hidden="true"><span data-k="fixer">Audio Fixer</span><i></i><span data-k="verb">Mid Verb</span><i></i><span data-k="wrap">Surround</span><i></i><span class="out">Speakers</span></div>
 
     <div class="card fx" id="fxFixer">
-      <div class="fx-head"><div class="fx-badge t1">AF</div><div class="fx-t"><h2>Audio Fixer</h2><div class="muted">Fuller bass, clearer top, even levels</div></div><label class="switch"><input type="checkbox" id="fixerOn" aria-label="Audio Fixer on"><span></span></label></div>
-      <label class="field"><span class="label">Starting point</span><select id="fixerPreset"></select></label>
+      <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t1">AF</span><span class="fx-t"><span class="h2">Audio Fixer</span><span class="muted">Fuller bass, clearer top</span></span><svg class="chev"><use href="#i-chev"/></svg></button><label class="switch"><input type="checkbox" id="fixerOn" aria-label="Audio Fixer on"><span></span></label></div>
+      <div class="fx-body">
+      <label class="field"><span class="flabel">Starting point</span><select id="fixerPreset"></select></label>
       <div class="sliders" id="fixerSliders"></div>
+      </div>
     </div>
 
     <div class="card fx" id="fxVerb">
-      <div class="fx-head"><div class="fx-badge t2">MV</div><div class="fx-t"><h2>Mid Verb</h2><div class="muted">A touch of room around the music</div></div><label class="switch"><input type="checkbox" id="verbOn" aria-label="Mid Verb on"><span></span></label></div>
+      <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t2">MV</span><span class="fx-t"><span class="h2">Mid Verb</span><span class="muted">A touch of room</span></span><svg class="chev"><use href="#i-chev"/></svg></button><label class="switch"><input type="checkbox" id="verbOn" aria-label="Mid Verb on"><span></span></label></div>
+      <div class="fx-body">
       <div class="sliders" id="verbSliders"></div>
+      </div>
     </div>
 
     <div class="card fx" id="fxWrap">
-      <div class="fx-head"><div class="fx-badge t3">SW</div><div class="fx-t"><h2>Surround Wrap</h2><div class="muted">Virtual surround from two speakers</div></div><label class="switch"><input type="checkbox" id="wrapOn" aria-label="Surround Wrap on"><span></span></label></div>
-      <label class="field"><span class="label">What's playing the music</span><select id="wrapSetup"></select></label>
+      <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t3">SW</span><span class="fx-t"><span class="h2">Surround</span><span class="muted">Wider sound, virtual speakers</span></span><svg class="chev"><use href="#i-chev"/></svg></button><label class="switch"><input type="checkbox" id="wrapOn" aria-label="Surround Wrap on"><span></span></label></div>
+      <div class="fx-body">
+      <label class="field"><span class="flabel">What's playing the music</span><select id="wrapSetup"></select></label>
       <div class="hint" id="wrapHint"></div>
       <div class="sliders" id="wrapSliders"></div>
+      </div>
     </div>
 
-    <div class="card fx">
-      <div class="fx-head"><div class="fx-t"><h2>Playback</h2><div class="muted">How songs are played</div></div></div>
+    <div class="card fx" id="fxPlayback">
+      <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t0"><svg><use href="#i-play"/></svg></span><span class="fx-t"><span class="h2">Playback</span><span class="muted">Quality and the player used</span></span><svg class="chev"><use href="#i-chev"/></svg></button></div>
+      <div class="fx-body">
       <label class="field"><select id="engineSel"><option value="smooth">Smooth, with effects (recommended)</option><option value="simple">Phone's own player, no effects</option></select></label>
       <div class="hint" id="engineHint"></div>
+      </div>
     </div>
 
     <div class="about">
       <img src="icons/icon.svg" alt="" class="appicon sm">
-      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.4.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
+      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.5.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
     </div>
   </section>
 </main>
