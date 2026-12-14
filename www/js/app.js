@@ -67,6 +67,16 @@
   function show(v) {
     document.querySelectorAll('.view').forEach(s => { s.hidden = s.id !== v; });
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    miniPlayer();
+  }
+  // Mini player on the Songs and Sound tabs: the song, where it is, play/pause; tap it to go back to Play.
+  function miniPlayer() {
+    const mp = $('miniPlayer'); mp.hidden = !cur || !$('vPlay').hidden;
+    if (mp.hidden) return;
+    const d = A.duration || cur.duration || 0, t = A.currentTime || 0;
+    $('mpTitle').textContent = cur.name;
+    $('mpSub').textContent = `${fmt(t)} / ${fmt(d)}${Math.abs(A.playbackRate - 1) > 0.004 ? `  ${Math.round(A.playbackRate * 100)}%` : ''}`;
+    $('mpProg').style.width = `${d ? clamp(t / d, 0, 1) * 100 : 0}%`;
   }
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.v)));
   $('fxBadge').addEventListener('click', () => show('vSound'));
@@ -190,6 +200,7 @@
     if (play) await playNow();
   }
   function setNow() {
+    miniPlayer();
     $('npTitle').textContent = cur ? cur.name : 'No song yet';
     const i = cur ? songs.findIndex(x => x.id === cur.id) : -1;
     $('npSub').textContent = cur ? `Song ${i + 1} of ${songs.length}` : 'Add your class music in Songs';
@@ -221,6 +232,8 @@
   }
   function toggle() { if (A.paused) playNow(); else { Engine.cancelFade(); A.pause(); } }
   $('play').addEventListener('click', toggle);
+  $('mpPlay').addEventListener('click', toggle);
+  $('mpOpen').addEventListener('click', () => show('vPlay'));
   $('back').addEventListener('click', () => { A.currentTime = Math.max(0, A.currentTime - 10); });
   $('fwd').addEventListener('click', () => { A.currentTime = Math.min(A.duration || 0, A.currentTime + 10); });
   $('restart').addEventListener('click', () => { A.currentTime = loop && loopStage === 2 ? loop.a : 0; if (A.paused) playNow(); });
@@ -324,7 +337,8 @@
   let lastTick = 0, lastMeter = 0, seeking = false;
   (function frame(now) {
     requestAnimationFrame(frame);
-    if (document.hidden || $('vPlay').hidden) return;
+    if (document.hidden) return;
+    if ($('vPlay').hidden) { if (now - lastTick > 250) { lastTick = now; miniPlayer(); } return; }
     if (now - lastTick > 120 || seeking) { lastTick = now; tick(); }
     if (now - lastMeter > 50) { lastMeter = now; drawMeter(); }
   })(0);
@@ -368,8 +382,8 @@
 
   /* ---------- compare ---------- */
   const cmp = $('compare');
-  const cmpOn = e => { e.preventDefault(); Engine.setCompare(true); cmp.classList.add('on'); cmp.lastElementChild.textContent = 'Original sound, no effects'; document.body.classList.add('comparing'); };
-  const cmpOff = () => { Engine.setCompare(false); cmp.classList.remove('on'); cmp.lastElementChild.textContent = 'Hold to hear the original'; document.body.classList.remove('comparing'); };
+  const cmpOn = e => { e.preventDefault(); Engine.setCompare(true); cmp.classList.add('on'); cmp.lastElementChild.textContent = 'No effects'; document.body.classList.add('comparing'); };
+  const cmpOff = () => { Engine.setCompare(false); cmp.classList.remove('on'); cmp.lastElementChild.textContent = 'Original'; document.body.classList.remove('comparing'); };
   cmp.addEventListener('pointerdown', cmpOn); cmp.addEventListener('pointerup', cmpOff); cmp.addEventListener('pointercancel', cmpOff); cmp.addEventListener('pointerleave', cmpOff);
 
   /* ---------- Sound tab ---------- */

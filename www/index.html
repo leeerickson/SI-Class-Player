@@ -35,7 +35,7 @@
 </svg>
 
 <header class="top">
-  <div class="brand"><img src="icons/icon.svg" alt="" class="appicon"><div><div class="brand-name">Class Player</div><div class="brand-sub">StreamingIdiot studio tools</div></div></div>
+  <div class="brand"><img src="icons/icon.svg" alt="" class="appicon"><div class="brand-name">Class Player</div></div>
   <button class="chain" id="fxBadge" type="button" aria-label="Sound effects"><span class="cd" data-k="fixer"></span><span class="cd" data-k="verb"></span><span class="cd" data-k="wrap"></span><b id="fxBadgeText">Sound</b></button>
 </header>
 
@@ -53,8 +53,8 @@
         <div class="loopband" id="loopBand" hidden><span>A</span><span>B</span></div>
         <div class="head" id="head"></div>
         <div class="played" id="played" hidden></div>
+        <div class="times mono"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
       </div>
-      <div class="times mono"><span id="tNow">0:00</span><span id="tLeft">-0:00</span></div>
       <span class="art" id="art" hidden><span id="artInitial"></span></span>
     </div>
 
@@ -67,9 +67,10 @@
     </div>
 
     <div class="actions" role="group" aria-label="Song actions">
-      <button class="act" id="restart" type="button"><svg><use href="#i-top"/></svg><span>From the top</span></button>
+      <button class="act" id="restart" type="button"><svg><use href="#i-top"/></svg><span>From top</span></button>
       <button class="act" id="fade" type="button"><svg><use href="#i-fade"/></svg><span>Fade out</span></button>
       <button class="act" id="loopBtn" type="button"><svg><use href="#i-loop"/></svg><span id="loopLabel">Loop A</span></button>
+      <button class="act compare" id="compare" type="button" aria-label="Hold to hear the original"><svg><use href="#i-ear"/></svg><span>Original</span></button>
     </div>
 
     <div class="console">
@@ -86,17 +87,11 @@
         </div>
         <div class="chips" id="speedChips"></div>
       </div>
-      <div class="strip">
-        <div class="strip-head">
-          <span class="strip-name">Volume</span>
-          <span class="strip-val mono" id="volVal">100%</span>
-        </div>
-        <div class="vol-row">
-          <button class="round ghost" id="mute" type="button" aria-label="Mute"><svg><use href="#i-vol"/></svg></button>
-          <div class="rangewrap"><input type="range" id="volume" min="0" max="100" step="1" value="100" aria-label="Volume"><canvas id="meter" aria-hidden="true"></canvas></div>
-        </div>
+      <div class="strip vol">
+        <button class="round ghost" id="mute" type="button" aria-label="Mute"><svg><use href="#i-vol"/></svg></button>
+        <div class="rangewrap"><input type="range" id="volume" min="0" max="100" step="1" value="100" aria-label="Volume"><canvas id="meter" aria-hidden="true"></canvas></div>
+        <span class="strip-val mono" id="volVal">100%</span>
       </div>
-      <button class="compare" id="compare" type="button"><svg><use href="#i-ear"/></svg><span>Hold to hear the original</span></button>
     </div>
   </section>
 
@@ -155,11 +150,16 @@
 
     <div class="about">
       <img src="icons/icon.svg" alt="" class="appicon sm">
-      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.5.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
+      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.6.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
     </div>
   </section>
 </main>
 
+<div class="mini-player" id="miniPlayer" hidden>
+  <div class="mp-bar"><i id="mpProg"></i></div>
+  <button class="mp-open" id="mpOpen" type="button"><span class="mp-t" id="mpTitle"></span><span class="mp-s mono" id="mpSub"></span></button>
+  <button class="mp-play" id="mpPlay" type="button" aria-label="Play"><svg class="i-play"><use href="#i-play"/></svg><svg class="i-pause"><use href="#i-pause"/></svg></button>
+</div>
 <nav class="tabs">
   <button type="button" data-v="vPlay" class="on"><svg><use href="#i-play"/></svg>Play</button>
   <button type="button" data-v="vSongs"><svg><use href="#i-note"/></svg>Songs</button>
