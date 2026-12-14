@@ -271,26 +271,81 @@
   let loop = null, loopStage = 0; // 0 none, 1 A set, 2 looping
   // The waveform: bars in the theme's muted grey, and the part already played in the accent colour.
   let waveSize = '', lastF = -1;
+  // The waveform, drawn like a scanner readout: a grid with time marks, the song's outline as a hollow wireframe
+  // ahead of the playhead and a glowing hologram behind it, and a scan beam with a trail at the playhead.
+  // The grid, wireframe and hologram are drawn once per song and size into two off-screen layers; each update
+  // only copies them and draws the beam, so it costs next to nothing while the music plays.
+  let waveLayers = null;
+  function buildWave(W, H, dpr, p, d) {
+    const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+    const dim = mk(), lit = mk(), gd = dim.getContext('2d'), gl = lit.getContext('2d'), mid = H / 2;
+    // grid: fine verticals, a dashed centre line, quarter marks with times, corner brackets
+    gd.fillStyle = 'rgba(143,137,255,.05)';
+    for (let x = 0; x < W; x += 12 * dpr) gd.fillRect(Math.round(x), 0, 1, H);
+    gd.fillStyle = 'rgba(143,137,255,.06)';
+    for (let y = mid % (12 * dpr); y < H; y += 12 * dpr) gd.fillRect(0, Math.round(y), W, 1);
+    gd.strokeStyle = 'rgba(25,167,188,.35)'; gd.lineWidth = dpr; gd.setLineDash([3 * dpr, 4 * dpr]);
+    gd.beginPath(); gd.moveTo(0, mid); gd.lineTo(W, mid); gd.stroke(); gd.setLineDash([]);
+    gd.font = `600 ${8.5 * dpr}px "JetBrains Mono", monospace`; gd.textBaseline = 'top';
+    for (let q = 1; q < 4; q++) {
+      const x = Math.round(W * q / 4);
+      gd.fillStyle = 'rgba(25,167,188,.28)'; gd.fillRect(x, 0, 1, H);
+      if (d) { gd.fillStyle = 'rgba(127,214,227,.55)'; gd.fillText(fmt(d * q / 4), x + 3 * dpr, 3 * dpr); }
+    }
+    const k = 9 * dpr; gd.strokeStyle = 'rgba(127,214,227,.6)'; gd.lineWidth = 1.5 * dpr; gd.beginPath();
+    [[0, 0, 1, 1], [W, 0, -1, 1], [0, H, 1, -1], [W, H, -1, -1]].forEach(([x, y, sx, sy]) => {
+      const ox = x + sx * 3 * dpr, oy = y + sy * 3 * dpr; gd.moveTo(ox, oy + sy * k); gd.lineTo(ox, oy); gd.lineTo(ox + sx * k, oy);
+    });
+    gd.stroke();
+    // the song's outline, mirrored about the centre, as a smooth path
+    const n = Math.max(60, Math.floor(W / (3 * dpr))), amp = H / 2 - 7 * dpr, ys = new Float32Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      let v = 0.03;
+      if (p) { const a = Math.floor(i / n * (p.length - 1)), b = Math.min(p.length, a + Math.max(1, Math.ceil(p.length / n))); for (let j = a; j < b; j++) v = Math.max(v, p[j] || 0); }
+      ys[i] = Math.min(1, v) * amp;
+    }
+    const shape = g => {
+      g.beginPath(); g.moveTo(0, mid - ys[0]);
+      for (let i = 1; i <= n; i++) { const x0 = (i - 1) / n * W, x1 = i / n * W, xm = (x0 + x1) / 2; g.quadraticCurveTo(x0, mid - ys[i - 1], xm, mid - (ys[i - 1] + ys[i]) / 2); }
+      g.lineTo(W, mid - ys[n]); g.lineTo(W, mid + ys[n]);
+      for (let i = n; i >= 1; i--) { const x0 = i / n * W, x1 = (i - 1) / n * W, xm = (x0 + x1) / 2; g.quadraticCurveTo(x0, mid + ys[i], xm, mid + (ys[i] + ys[i - 1]) / 2); }
+      g.closePath();
+    };
+    // ahead: hollow wireframe
+    shape(gd); gd.fillStyle = 'rgba(58,67,96,.22)'; gd.fill(); gd.strokeStyle = p ? 'rgba(151,160,184,.45)' : 'rgba(95,104,128,.35)'; gd.lineWidth = dpr; gd.stroke();
+    // behind: hologram, cyan at the edges, violet in the middle, with scan lines and a glow
+    const grad = gl.createLinearGradient(0, mid - amp, 0, mid + amp);
+    grad.addColorStop(0, '#19A7BC'); grad.addColorStop(0.5, '#8F89FF'); grad.addColorStop(1, '#19A7BC');
+    gl.save(); shape(gl); gl.shadowColor = 'rgba(143,137,255,.75)'; gl.shadowBlur = 14 * dpr; gl.fillStyle = grad; gl.globalAlpha = 0.55; gl.fill(); gl.restore();
+    gl.save(); shape(gl); gl.clip();
+    gl.fillStyle = 'rgba(10,13,20,.45)'; for (let y = 0; y < H; y += 3 * dpr) gl.fillRect(0, Math.round(y), W, Math.max(1, Math.round(dpr)));
+    gl.restore();
+    shape(gl); gl.strokeStyle = '#C9C6FF'; gl.lineWidth = 1.2 * dpr; gl.shadowColor = '#8F89FF'; gl.shadowBlur = 6 * dpr; gl.stroke();
+    return { dim, lit };
+  }
   function drawWave(force) {
     const cv = $('wave'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    const size = `${Math.round(r.width * dpr)}x${Math.round(r.height * dpr)}`;
+    const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr), size = `${W}x${H}`;
     const d = A.duration || (cur && cur.duration) || 0, f = d ? clamp((A.currentTime || 0) / d, 0, 1) : 0;
-    const n0 = Math.max(40, Math.floor((r.width * dpr) / (4 * dpr))), bar = Math.floor(f * n0);
-    if (size === waveSize && bar === lastF && force !== true) return;
-    if (size !== waveSize) { cv.width = Math.max(1, r.width * dpr); cv.height = Math.max(1, r.height * dpr); waveSize = size; }
-    lastF = bar;
-    const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
-    const W = cv.width, H = cv.height, p = cur && cur.peaks;
+    const px = Math.round(f * r.width); // redraw when the playhead moves a whole screen point
+    if (size === waveSize && px === lastF && force !== true) return;
     if (W < 80 || H < 20) { waveSize = ''; return; }
-    const n = Math.max(40, Math.floor(W / (4 * dpr))), bw = W / n, gap = Math.max(1, bw * 0.35);
-    for (let i = 0; i < n; i++) {
-      let v = 0.04;
-      if (p) { const a = Math.floor(i / n * p.length), b = Math.max(a + 1, Math.floor((i + 1) / n * p.length)); for (let k = a; k < b; k++) v = Math.max(v, p[k] || 0); }
-      const hgt = Math.max(2 * dpr, Math.min(1, v) * (H - 16 * dpr));
-      g.fillStyle = (i + 0.5) / n <= f ? '#8F89FF' : (p ? '#3A4360' : '#272E41');
-      const x = i * bw, y = (H - hgt) / 2, w = bw - gap, rr = Math.max(0, Math.min(w / 2, 2 * dpr));
-      g.beginPath(); g.roundRect ? g.roundRect(x, y, w, hgt, rr) : g.rect(x, y, w, hgt); g.fill();
-    }
+    const key = `${size}|${cur ? cur.id : ''}|${cur && cur.peaks ? 1 : 0}|${Math.round(d)}`;
+    if (size !== waveSize) { cv.width = W; cv.height = H; waveSize = size; }
+    if (!waveLayers || waveLayers.key !== key) { waveLayers = buildWave(W, H, dpr, cur && cur.peaks, d); waveLayers.key = key; }
+    lastF = px;
+    const g = cv.getContext('2d'), x = f * W;
+    g.clearRect(0, 0, W, H);
+    g.drawImage(waveLayers.dim, 0, 0);
+    if (x > 0) g.drawImage(waveLayers.lit, 0, 0, x, H, 0, 0, x, H);
+    if (!cur) return;
+    // scan beam: a trail behind, a bright core, and markers at the top and bottom
+    const tw = 46 * dpr, tg = g.createLinearGradient(x - tw, 0, x, 0);
+    tg.addColorStop(0, 'rgba(25,167,188,0)'); tg.addColorStop(1, 'rgba(127,214,227,.28)');
+    g.fillStyle = tg; g.fillRect(x - tw, 0, tw, H);
+    g.fillStyle = 'rgba(255,255,255,.95)'; g.fillRect(Math.round(x - dpr), 0, Math.max(2, Math.round(2 * dpr)), H);
+    const m = 5 * dpr; g.beginPath(); g.moveTo(x - m, 0); g.lineTo(x + m, 0); g.lineTo(x, m * 1.2); g.closePath();
+    g.moveTo(x - m, H); g.lineTo(x + m, H); g.lineTo(x, H - m * 1.2); g.closePath(); g.fillStyle = '#7FD6E3'; g.fill();
   }
   // A small live level display on the song's tile, from the player's output.
   let meterBuf = null;
