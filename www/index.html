@@ -143,14 +143,15 @@
     <div class="card fx" id="fxPlayback">
       <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t0"><svg><use href="#i-play"/></svg></span><span class="fx-t"><span class="h2">Playback</span><span class="muted">Quality and the player used</span></span><svg class="chev"><use href="#i-chev"/></svg></button></div>
       <div class="fx-body">
-      <label class="field"><select id="engineSel"><option value="smooth">Smooth, with effects (recommended)</option><option value="simple">Phone's own player, no effects</option></select></label>
+      <label class="field"><span class="flabel">Speed quality (other speeds than 100%)</span><select id="qualitySel"><option value="standard">Standard: smoothest playback (recommended on phones)</option><option value="high">High: finest sound, needs a fast phone</option></select></label>
+      <label class="field"><span class="flabel">Player</span><select id="engineSel"><option value="smooth">Smooth, with effects (recommended)</option><option value="simple">Phone's own player, no effects</option></select></label>
       <div class="hint" id="engineHint"></div>
       </div>
     </div>
 
     <div class="about">
       <img src="icons/icon.svg" alt="" class="appicon sm">
-      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.7.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
+      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.7.1</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
     </div>
   </section>
 </main>

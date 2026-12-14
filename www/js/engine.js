@@ -74,7 +74,7 @@ const Engine = (() => {
       lim.threshold.value = -1; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.25;
       out = ctx.createGain(); bus = ctx.createGain();
       post = ctx.createGain(); post.gain.value = masterGain; // the volume slider: after the limiter, or straight from out
-      const analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.75;
+      const analyser = ctx.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.75;
       lim.connect(post); post.connect(analyser); analyser.connect(ctx.destination);
       routeLimiter();
       Engine.analyser = analyser;
@@ -83,8 +83,11 @@ const Engine = (() => {
       stretch = await SignalsmithStretch(ctx);
       // The stretcher's full-quality setting on phones with 8 or more cores (Galaxy S2x, recent iPhones report 6+: iPhones
       // get full quality too); the lighter one on smaller phones, where full quality could make the music skip.
-      const cores = navigator.hardwareConcurrency || 4, phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-      Engine.stretchQuality = phone && cores < 6 ? 'standard' : 'high';
+      // Phones get the lighter setting unless 'High' is picked in Sound > Playback: 0.4.0 to 0.7.0 used the full
+      // setting on fast phones and the music skipped on a Galaxy S25 Ultra.
+      const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+      let q = ''; try { q = localStorage.getItem('cp-quality') || ''; } catch (_) {}
+      Engine.stretchQuality = q === 'high' || q === 'standard' ? q : phone ? 'standard' : 'high';
       if (Engine.stretchQuality !== 'high') await stretch.configure({ preset: 'cheaper' });
       stretch.setUpdateInterval(0.05, t => player._time(t));
       // the effects (if they fail, the music plays without them)
@@ -337,6 +340,7 @@ const Engine = (() => {
   function setSpeed(r) { r = cl(r, 0.5, 2, 1); player.playbackRate = r; if (mode === 'simple') player.defaultPlaybackRate = r; }
   function effects() { return Object.values(slots).map(s => s.info()); }
   function setMode(m) { try { localStorage.setItem('cp-engine', m); } catch (_) {} }
-  return { audio: player, start, apply, get limiter() { return !!limOn; }, get untouched() { return mode === 'smooth' && player.path() === 'direct' && !anyEffect() && !!chain && master === 1; }, setMaster, get volume() { return master; }, setCompare, setSpeed, fadeOut, cancelFade, effects, setMode, get mode() { return mode; },
+  function setQuality(q) { try { localStorage.setItem('cp-quality', q); } catch (_) {} }
+  return { audio: player, start, apply, get limiter() { return !!limOn; }, get untouched() { return mode === 'smooth' && player.path() === 'direct' && !anyEffect() && !!chain && master === 1; }, setMaster, get volume() { return master; }, setCompare, setSpeed, fadeOut, cancelFade, effects, setMode, setQuality, get mode() { return mode; },
     get ready() { return !!slots.fixer; }, get ctx() { return ctx; }, analyser: null, effectsError: '', startError: '', stretchQuality: '' };
 })();

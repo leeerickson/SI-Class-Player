@@ -264,6 +264,13 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 			// Buffer list (one per channel)
 			let inputs = inputList[0];
 			if (!currentMapSegment.active) {
+				// SI Class Player patch: once stopped for half a second (the tail has been flushed), skip the processing
+				// entirely and output silence, so a paused or bypassed stretcher costs nothing.
+				this.siIdle = (this.siIdle || 0) + outputBlockSize;
+				if (this.siIdle > sampleRate * 0.5) {
+					outputList[0].forEach(channel => channel.fill(0));
+					return true;
+				}
 				outputList[0].forEach((_, c) => {
 					let channelBuffer = inputs[c%inputs.length];
 					let buffer = new Float32Array(memory, this.buffersIn[c], outputBlockSize);
@@ -271,7 +278,7 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 				});
 				// Should detect silent input and skip processing
 				wasmModule._process(outputBlockSize, outputBlockSize);
-			} else if (inputs?.length) {
+			} else if ((this.siIdle = 0), inputs?.length) {
 				// Live input
 				outputList[0].forEach((_, c) => {
 					let channelBuffer = inputs[c%inputs.length];

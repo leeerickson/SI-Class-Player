@@ -324,7 +324,7 @@
     return { dim, lit };
   }
   function drawWave(force) {
-    const cv = $('wave'), r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const cv = $('wave'), r = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
     const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr), size = `${W}x${H}`;
     const d = A.duration || (cur && cur.duration) || 0, f = d ? clamp((A.currentTime || 0) / d, 0, 1) : 0;
     const px = Math.round(f * r.width); // redraw when the playhead moves a whole screen point
@@ -390,13 +390,15 @@
   // Screen updates are kept light so the phone has time for the music: the times, playhead and waveform about
   // 8 times a second, the level display about 20, and nothing at all while the Play screen isn't showing.
   let lastTick = 0, lastMeter = 0, seeking = false;
-  (function frame(now) {
-    requestAnimationFrame(frame);
+  // The screen updates on a 20 Hz timer, not every display frame (the S25's screen runs at 120 Hz): less work on the
+  // phone while the music plays.
+  setInterval(() => frame(performance.now()), 50);
+  function frame(now) {
     if (document.hidden) return;
     if ($('vPlay').hidden) { if (now - lastTick > 250) { lastTick = now; miniPlayer(); } return; }
     if (now - lastTick > 120 || seeking) { lastTick = now; tick(); }
-    if (now - lastMeter > 50) { lastMeter = now; drawMeter(); }
-  })(0);
+    if (now - lastMeter > 90) { lastMeter = now; drawMeter(); }
+  }
   const track = $('track');
   function seekAt(ev) { const r = track.getBoundingClientRect(), d = A.duration || 0; if (d) A.currentTime = clamp((ev.clientX - r.left) / r.width, 0, 1) * d; }
   track.addEventListener('pointerdown', ev => { track.setPointerCapture(ev.pointerId); seekAt(ev); track.onpointermove = seekAt; seeking = true; });
@@ -498,9 +500,11 @@
       : Engine.effectsError ? `The effects could not start: ${Engine.effectsError}` : 'Effects start when you first play a song.';
   }
   $('engineSel').value = Engine.mode;
+  $('qualitySel').value = Engine.stretchQuality || (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'standard' : 'high');
+  $('qualitySel').addEventListener('change', e => { Engine.setQuality(e.target.value); toast('Restarting the player with the new setting…', 3000); setTimeout(() => location.reload(), 900); });
   const engineHint = () => { $('engineHint').textContent = Engine.mode === 'simple' ? 'The phone\'s own player: no effects, and the speed change is the phone\'s.'
     : 'Songs play from memory at full precision. At 100% they play straight from the file\'s samples; other speeds use Signalsmith Stretch'
-      + (Engine.stretchQuality ? ` (${Engine.stretchQuality === 'high' ? 'high quality' : 'lighter setting for this phone'})` : '')
+      + (Engine.stretchQuality ? ` (${Engine.stretchQuality === 'high' ? 'high quality' : 'standard setting'})` : '')
       + '. With every effect off nothing else touches the sound; with effects on, a safety limiter catches peaks.'
       + (Engine.ctx ? ` Output ${(Engine.ctx.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz.` : ''); };
   engineHint();
