@@ -546,4 +546,6 @@
   });
 
   window.ClassPlayer = { S, Engine, load, engineSettings, setVol, get cur() { return cur; }, setSpeed, get songs() { return songs; } }; // for tests
+  // the studio tools' shared motion (si-motion.js): sliders fill with teal, pages slide in
+  if (window.SIMotion) { SIMotion.faders(); SIMotion.watchPages('.view'); }
 })();

@@ -232,3 +232,13 @@ select{-webkit-appearance:none; appearance:none; height:40px; padding:0 40px 0 1
 #vSound .fx{border-radius:14px; box-shadow:none}
 #vSound{gap:8px}
 #vSound .flow{margin-bottom:4px}
+
+/* the studio tools' shared look (si-studio.css): the Class Player's own colour is teal; bigger slider caps for fingers;
+   the tabs along the bottom take the tape colours in order */
+:root{--app:var(--tape-3)}
+.si-studio input[type=range].si-fader::-webkit-slider-thumb{width:20px; height:20px; margin-top:-6px}
+.tabs button:nth-child(1){--tc:var(--tape-1)} .tabs button:nth-child(2){--tc:var(--tape-2)} .tabs button:nth-child(3){--tc:var(--tape-3)}
+.si-studio .tabs button.on svg{color:var(--tc)}
+.si-studio .tabs button.on::before{background:var(--tc); box-shadow:0 0 10px var(--tc)}
+.si-studio .tabs button{transition:color .2s}
+.si-studio .tabs button:active svg{transform:scale(.9)}
