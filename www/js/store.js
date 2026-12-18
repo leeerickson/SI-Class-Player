@@ -42,6 +42,26 @@ const Store = (() => {
     await done(t);
     return song;
   }
+  // A dance from a .dance file (Dance.read): a song with its counts, sections and formations. A dance already in the
+  // app (the same uid) is updated instead of added again; its speed and loop stay. audio may be null (a "plan only"
+  // copy): then the song waits for its music.
+  async function addDance(r, order) {
+    const all = await list(), old = r.dance.uid && all.find(s => s.dance && s.dance.uid === r.dance.uid);
+    if (old) {
+      old.dance = r.dance; old.name = r.title || old.name;
+      if (r.audio) { old.needsAudio = false; old.peaks = null; old.duration = 0; old.fmt = ''; await setFile(old.id, r.audio); }
+      await save(old); return { song: old, updated: true };
+    }
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const song = { id, name: r.title, type: r.audio ? r.audio.type : '', size: r.audio ? r.audio.size : 0, added: Date.now(), order, speed: 1, loop: null, peaks: null, duration: 0, dance: r.dance, needsAudio: !r.audio };
+    await save(song); if (r.audio) await setFile(id, r.audio);
+    return { song, updated: false };
+  }
+  async function setFile(id, blob) {
+    const d = await db(); if (memOnly) { mem.files.set(id, blob); return; }
+    const t = d.transaction('files', 'readwrite');
+    t.objectStore('files').put(blob, id); await done(t);
+  }
   async function save(song) {
     const d = await db(); if (memOnly) { mem.songs.set(song.id, song); return; }
     const t = d.transaction('songs', 'readwrite');
@@ -58,5 +78,5 @@ const Store = (() => {
   }
   // Ask the phone to keep the songs even when space runs low.
   function persist() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) {} }
-  return { list, add, save, file, remove, persist, get memoryOnly() { return memOnly; } };
+  return { list, add, addDance, setFile, save, file, remove, persist, get memoryOnly() { return memOnly; } };
 })();

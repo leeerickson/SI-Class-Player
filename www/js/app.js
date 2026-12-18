@@ -101,6 +101,8 @@
       if (s.fmt) meta.append(h('span', { class: s.lossless ? 'f hq' : 'f' }, s.fmt.split(' · ')[0]));
       if (s.speed && Math.abs(s.speed - 1) > 0.004) meta.append(h('span', { class: 's' }, `${Math.round(s.speed * 100)}%`));
       if (s.loop) meta.append(h('span', { class: 'l' }, 'loop'));
+      if (s.dance) meta.append(h('span', { class: 'd' }, s.dance.studio && s.dance.studio.kind === 'student' ? 'practice' : 'dance'));
+      if (s.needsAudio) meta.append(h('span', { class: 'w' }, 'needs its music'));
       const li = h('li', { class: cur && cur.id === s.id ? 'cur' : '' },
         h('button', { type: 'button', class: 'song', onclick: () => load(s, true) }, num, h('span', { class: 'sname' }, h('b', null, s.name), meta)),
         h('button', { type: 'button', class: 'mini', 'aria-label': `Move ${s.name} up`, disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, icon('up')),
@@ -132,11 +134,26 @@
     const files = [...e.target.files]; e.target.value = '';
     if (!files.length) return;
     Store.persist();
-    let order = songs.length ? Math.max(...songs.map(s => s.order)) + 1 : 0, added = [];
-    for (const f of files) { try { added.push(await Store.add(f, order++)); } catch (err) { toast(`Couldn't add ${f.name}: ${err.message}`, 5000); } }
+    let order = songs.length ? Math.max(...songs.map(s => s.order)) + 1 : 0, added = [], dances = 0, updated = 0, waiting = 0;
+    for (const f of files) {
+      try {
+        if (Dance.isDance(f)) {
+          const r = await Store.addDance(await Dance.read(f), order);
+          if (r.updated) updated++; else { added.push(r.song); order++; dances++; }
+          if (r.song.needsAudio) waiting++;
+          if (r.updated && cur && cur.id === r.song.id) { cur.dance = r.song.dance; cur.name = r.song.name; if (!r.song.needsAudio) load(r.song, false); }
+        } else added.push(await Store.add(f, order++));
+      } catch (err) { toast(`Couldn't add ${f.name}: ${err.message}`, 5000); }
+    }
     await refreshSongs();
-    toast(`Added ${added.length} song${added.length === 1 ? '' : 's'}.`);
-    if (!cur && added[0]) load(added[0], false);
+    const songsN = added.length - dances, parts = [];
+    if (songsN) parts.push(`${songsN} song${songsN === 1 ? '' : 's'}`);
+    if (dances) parts.push(`${dances} dance${dances === 1 ? '' : 's'}`);
+    let msg = parts.length ? `Added ${parts.join(' and ')}.` : '';
+    if (updated) msg += ` Updated ${updated} dance${updated === 1 ? '' : 's'} you already had (speed and loop kept).`;
+    if (waiting) msg += ` ${waiting === 1 ? 'One dance came' : `${waiting} dances came`} without the music: tap it to add the song.`;
+    toast(msg.trim() || 'Nothing added.', waiting || updated ? 6000 : 3000);
+    if (!cur && added[0] && !added[0].needsAudio) load(added[0], false);
     queueWaves();
   });
   // A small waveform (and the length) for each song, worked out once when it's added.
@@ -177,10 +194,15 @@
   let loading = null;
   async function load(s, play) {
     Engine.cancelFade();
+    if (s.needsAudio) { // a dance that came without its music: ask for the song (needs the tap, so only when tapped)
+      if (play) { attachTo = s; $('attachFile').click(); }
+      else toast(`"${s.name}" needs its music. Tap it in Songs to add the song.`, 5000);
+      return;
+    }
     cur = s;
     setSpeed(s.speed || 1, false);
     loop = s.loop ? { ...s.loop } : null; loopStage = loop ? 2 : 0; loopUi();
-    setNow(); drawWave(true); refreshSongs();
+    setNow(); danceSetup(); drawWave(true); refreshSongs();
     if (play) show('vPlay');
     document.body.classList.add('preparing'); $('npSub').textContent = 'Preparing the song…';
     const my = loading = (async () => {
@@ -276,7 +298,7 @@
   // The grid, wireframe and hologram are drawn once per song and size into two off-screen layers; each update
   // only copies them and draws the beam, so it costs next to nothing while the music plays.
   let waveLayers = null;
-  function buildWave(W, H, dpr, p, d) {
+  function buildWave(W, H, dpr, p, d, dn) {
     const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
     const dim = mk(), lit = mk(), gd = dim.getContext('2d'), gl = lit.getContext('2d'), mid = H / 2;
     // grid: fine verticals, a dashed centre line, quarter marks with times, corner brackets
@@ -292,6 +314,7 @@
       gd.fillStyle = 'rgba(25,167,188,.28)'; gd.fillRect(x, 0, 1, H);
       if (d) { gd.fillStyle = 'rgba(127,214,227,.55)'; gd.fillText(fmt(d * q / 4), x + 3 * dpr, 3 * dpr); }
     }
+    if (dn && d) danceMarks(gd, W, H, dpr, d, dn);
     const k = 9 * dpr; gd.strokeStyle = 'rgba(127,214,227,.6)'; gd.lineWidth = 1.5 * dpr; gd.beginPath();
     [[0, 0, 1, 1], [W, 0, -1, 1], [0, H, 1, -1], [W, H, -1, -1]].forEach(([x, y, sx, sy]) => {
       const ox = x + sx * 3 * dpr, oy = y + sy * 3 * dpr; gd.moveTo(ox, oy + sy * k); gd.lineTo(ox, oy); gd.lineTo(ox + sx * k, oy);
@@ -330,9 +353,9 @@
     const px = Math.round(f * r.width); // redraw when the playhead moves a whole screen point
     if (size === waveSize && px === lastF && force !== true) return;
     if (W < 80 || H < 20) { waveSize = ''; return; }
-    const key = `${size}|${cur ? cur.id : ''}|${cur && cur.peaks ? 1 : 0}|${Math.round(d)}`;
+    const key = `${size}|${cur ? cur.id : ''}|${cur && cur.peaks ? 1 : 0}|${Math.round(d)}|${cur && cur.dance ? cur.dance.updated + ':' + cur.dance.sections.length : ''}`;
     if (size !== waveSize) { cv.width = W; cv.height = H; waveSize = size; }
-    if (!waveLayers || waveLayers.key !== key) { waveLayers = buildWave(W, H, dpr, cur && cur.peaks, d); waveLayers.key = key; }
+    if (!waveLayers || waveLayers.key !== key) { waveLayers = buildWave(W, H, dpr, cur && cur.peaks, d, cur && cur.dance); waveLayers.key = key; }
     lastF = px;
     const g = cv.getContext('2d'), x = f * W;
     g.clearRect(0, 0, W, H);
@@ -398,6 +421,7 @@
     if ($('vPlay').hidden) { if (now - lastTick > 250) { lastTick = now; miniPlayer(); } return; }
     if (now - lastTick > 120 || seeking) { lastTick = now; tick(); }
     if (now - lastMeter > 90) { lastMeter = now; drawMeter(); }
+    if (cur && cur.dance) danceTick();
   }
   const track = $('track');
   function seekAt(ev) { const r = track.getBoundingClientRect(), d = A.duration || 0; if (d) A.currentTime = clamp((ev.clientX - r.left) / r.width, 0, 1) * d; }
@@ -420,6 +444,125 @@
     } else { loop = null; loopStage = 0; cur.loop = null; Store.save(cur); A.setLoop(null); toast('Loop off.'); }
     loopUi(); refreshSongs();
   });
+
+  /* ---------- a .dance file: counts, sections, notes, formations ---------- */
+  // Songs that came in a .dance file know their counts. The Play screen then shows where the dance is (section,
+  // 8-count and the count, big), the teacher's note for that 8-count, the sections to jump to or loop, and the
+  // formations as a small stage seen from the audience, with "me" picked out.
+  let attachTo = null, lastWhere = '', lastStage = '', lastSec = -1;
+  const SEC_COLORS = ['#19A7BC', '#E8508A', '#F2C200', '#45A852', '#F07B24', '#9A6BF7'];
+  $('attachFile').addEventListener('change', async e => {
+    const f = e.target.files[0], s = attachTo; e.target.value = ''; attachTo = null;
+    if (!f || !s) return;
+    try {
+      await Store.setFile(s.id, f.slice(0, f.size, f.type || 'audio/mpeg'));
+      s.needsAudio = false; s.type = f.type; s.size = f.size; s.peaks = null; s.duration = 0; await Store.save(s);
+      toast(`Added the music for "${s.name}".`); await refreshSongs(); load(s, true); queueWaves();
+    } catch (err) { toast(`Couldn't add the music: ${err.message}`, 5000); }
+  });
+  function danceMarks(g, W, H, dpr, d, dn) {
+    const S = Dance.sections(dn, d), xOf = t => clamp(t / d, 0, 1) * W;
+    // 8-count ticks along the bottom, taller on each section's first
+    g.fillStyle = 'rgba(233,235,244,.22)';
+    const last = Math.floor(Dance.beatAt(dn, d) / dn.phrase) + 1;
+    for (let e = 1; e <= last; e++) { const x = Math.round(xOf(Dance.timeOfEight(dn, e))); g.fillRect(x, H - 5 * dpr, Math.max(1, dpr), 5 * dpr); }
+    // sections: a coloured band along the bottom and the name at its start
+    g.font = `700 ${8.5 * dpr}px Inter, sans-serif`; g.textBaseline = 'bottom';
+    S.forEach((s, i) => {
+      const x0 = xOf(s.t0), x1 = xOf(s.t1), c = SEC_COLORS[i % SEC_COLORS.length];
+      g.globalAlpha = 0.85; g.fillStyle = c; g.fillRect(x0, H - 2.5 * dpr, Math.max(1, x1 - x0 - dpr), 2.5 * dpr);
+      if (i) { g.globalAlpha = 0.45; g.fillRect(Math.round(x0), 0, Math.max(1, dpr), H); }
+      g.globalAlpha = 1;
+      if (x1 - x0 > 26 * dpr) { g.fillStyle = c; g.fillText(s.name.length > 14 ? s.name.slice(0, 13) + '…' : s.name, x0 + 3 * dpr, H - 7 * dpr, x1 - x0 - 6 * dpr); }
+    });
+  }
+  function danceSetup() {
+    const dn = cur && cur.dance;
+    $('dancePanel').hidden = !dn; document.body.classList.toggle('has-dance', !!dn);
+    lastWhere = lastStage = ''; lastSec = -1;
+    if (!dn) { $('stageCard').hidden = true; return; }
+    const d = cur.duration || A.duration || 0;
+    $('secChips').replaceChildren(...Dance.sections(dn, d || 1e6).map((s, i) => {
+      const b = h('button', { type: 'button', class: 'sec', 'data-i': i, onclick: () => secTap(i) }, h('b', null, s.name), h('small', { class: 'mono' }, s.end ? (s.end > s.start ? `${s.start}–${s.end}` : String(s.start)) : `${s.start}+`));
+      b.style.setProperty('--c', SEC_COLORS[i % SEC_COLORS.length]); return b;
+    }));
+    const forms = dn.formations.length > 0 && dn.dancers.length > 0;
+    $('stageCard').hidden = !forms;
+    if (forms) {
+      const me = cur.me !== undefined ? cur.me : dn.studio.dancer || '';
+      $('meSel').replaceChildren(h('option', { value: '' }, 'No one'), ...dn.dancers.map(x => h('option', { value: x.id }, x.name)));
+      $('meSel').value = dn.dancers.some(x => x.id === me) ? me : '';
+    }
+    if (dn.studio.message) toast(dn.studio.message, 6000);
+    danceTick();
+  }
+  function danceTick() {
+    const dn = cur.dance, d = A.duration || cur.duration || 0, t = A.currentTime || 0, w = Dance.where(dn, t, d || 1e6);
+    const key = `${w.eight}|${w.count}|${w.section}`;
+    if (key !== lastWhere) {
+      lastWhere = key;
+      const sec = w.sections[w.section];
+      $('dnSec').textContent = sec ? sec.name : '';
+      $('dnEight').textContent = w.eight ? `8-count ${w.eight}${sec && w.sections.length > 1 ? ` · ${w.inSection} of the ${sec.name.toLowerCase()}` : ''}` : 'Before count 1';
+      const c = $('dnCount'); c.textContent = w.count ? String(w.count) : '–'; c.classList.toggle('one', w.count === 1);
+      if (!A.paused && window.SIMotion) SIMotion.pop(c);
+      const note = w.eight ? String(dn.notes[w.eight] || dn.notes[String(w.eight)] || '').trim() : '', ly = Dance.lyricAt(dn, t);
+      $('dnNote').hidden = !note && !ly; $('dnNote').replaceChildren(...(note ? [h('span', null, note)] : []), ...(ly ? [h('i', null, `♪ ${ly.text}`)] : []));
+      if (w.section !== lastSec) { lastSec = w.section; document.querySelectorAll('#secChips .sec').forEach(b => b.classList.toggle('on', +b.dataset.i === w.section)); }
+      document.querySelectorAll('#secChips .sec').forEach(b => { const s = w.sections[+b.dataset.i]; b.classList.toggle('looping', !!(loop && loopStage === 2 && Math.abs(loop.a - s.t0) < 0.05 && Math.abs(loop.b - s.t1) < 0.05)); });
+    }
+    if (!$('stageCard').hidden && !$('stageCard').classList.contains('folded')) drawStage(dn, w.beat);
+  }
+  function drawStage(dn, b) {
+    const q = Math.round(b * 8) / 8, me = $('meSel').value, key = `${q}|${me}`;
+    if (key === lastStage) return; lastStage = key;
+    const st = StageCore.stageOf(dn), g = StageCore.geom(st, 'aud'), S = StageCore.stateAt(dn, Math.max(0, q)), F = dn.formations;
+    const f = F[Math.max(0, S.idx)], n = S.moving ? F[S.next] : null;
+    $('scName').textContent = n ? `to ${n.name}` : f ? f.name : '';
+    let out = StageCore.svgStatic(dn, { view: 'aud', markerId: 'cp' });
+    const dots = [];
+    dn.dancers.forEach(x => {
+      const p = S.pos[x.id]; if (!p) return;
+      const [X, Y] = g.toS(p[0], p[1]), mine = x.id === me, dim = me && !mine;
+      dots.push({ mine, s: `<g${dim ? ' opacity=".55"' : ''}><circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${mine ? 11 : 8}" fill="${esc(x.color || '#19A7BC')}" stroke="${mine ? '#FFFFFF' : 'rgba(0,0,0,.45)'}" stroke-width="${mine ? 2.4 : 1}"/>`
+        + (S.face && StageCore.usesFacing(dn) ? StageCore.svgFacing(g, X, Y, S.face[x.id] || 0, mine ? 11 : 8) : '')
+        + `<text x="${X.toFixed(1)}" y="${(Y + (mine ? 24 : 20)).toFixed(1)}" text-anchor="middle" font-family="Inter, sans-serif" font-size="${mine ? 11 : 9}" font-weight="${mine ? 800 : 600}" fill="#FFFFFF" stroke="rgba(8,10,20,.7)" stroke-width="2.4" paint-order="stroke">${esc(x.name)}</text></g>` });
+    });
+    dots.sort((a, z) => a.mine - z.mine); // me on top
+    $('stageSvg').innerHTML = out + dots.map(x => x.s).join('');
+    $('stageSvg').setAttribute('viewBox', `${(g.left - 24).toFixed(0)} ${(g.top - 16).toFixed(0)} ${(g.right - g.left + 48).toFixed(0)} ${(g.bottom - g.top + 48).toFixed(0)}`); // just the floor and its labels
+  }
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  $('meSel').addEventListener('change', e => { if (!cur) return; cur.me = e.target.value; Store.save(cur); lastStage = ''; danceTick(); });
+  $('stageFold').addEventListener('click', () => {
+    const card = $('stageCard'), f = !card.classList.contains('folded'); card.classList.toggle('folded', f);
+    $('stageFold').setAttribute('aria-expanded', String(!f)); try { localStorage.setItem('cp-stage-folded', f ? '1' : ''); } catch (_) {}
+    lastStage = ''; if (!f && cur && cur.dance) danceTick();
+  });
+  try { if (localStorage.getItem('cp-stage-folded')) { $('stageCard').classList.add('folded'); $('stageFold').setAttribute('aria-expanded', 'false'); } } catch (_) {}
+  function goTime(t) { const d = A.duration || 0; A.currentTime = clamp(t, 0, d || t); lastWhere = ''; tick(); if (cur && cur.dance) danceTick(); }
+  // ‹ goes to count 1 of this 8-count, or of the one before when already near its start; › to the next one.
+  function stepEight(dir) {
+    if (!cur || !cur.dance) return; const dn = cur.dance, w = Dance.where(dn, A.currentTime || 0, A.duration || 1e6);
+    const here = Math.max(1, w.eight), atStart = (A.currentTime || 0) - Dance.timeOfEight(dn, here) < 0.35;
+    const e = dir > 0 ? (w.eight < 1 ? 1 : here + 1) : (atStart || w.eight < 1 ? here - 1 : here);
+    goTime(e < 1 ? 0 : Dance.timeOfEight(dn, e));
+  }
+  $('eightPrev').addEventListener('click', () => stepEight(-1));
+  $('eightNext').addEventListener('click', () => stepEight(1));
+  // Tap a section to go there; tap the section you're in to loop it; tap it again to stop looping.
+  function secTap(i) {
+    if (!cur || !cur.dance) return;
+    const S = Dance.sections(cur.dance, A.duration || cur.duration || 1e6), s = S[i]; if (!s) return;
+    const w = Dance.where(cur.dance, A.currentTime || 0, A.duration || 1e6);
+    const looping = loop && loopStage === 2 && Math.abs(loop.a - s.t0) < 0.05 && Math.abs(loop.b - s.t1) < 0.05;
+    if (looping) { loop = null; loopStage = 0; cur.loop = null; A.setLoop(null); toast('Loop off.'); }
+    else if (w.section === i && s.t1 - s.t0 > 1) {
+      loop = { a: s.t0, b: s.t1 }; loopStage = 2; cur.loop = { ...loop }; A.setLoop(loop); goTime(s.t0);
+      toast(`Looping the ${s.name.toLowerCase()}. Tap it again to stop.`);
+    } else { goTime(s.t0); lastWhere = ''; return; }
+    Store.save(cur); loopUi(); refreshSongs(); lastWhere = ''; danceTick();
+  }
 
   /* ---------- speed ---------- */
   const CHIPS = [75, 85, 90, 100, 110, 120];

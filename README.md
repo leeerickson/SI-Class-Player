@@ -4,6 +4,7 @@ Class music for dance teachers, on a phone. Part of the StreamingIdiot studio to
 
 - **Speed without pitch change.** 50% to 150%, with quick buttons for 75, 85, 90, 100, 110 and 120%. Each song remembers its own speed.
 - **Audio Fixer, Mid Verb and Surround Wrap**, the StreamingIdiot plugins' own processing (the same WebAssembly modules the Recital Show Player runs, built by SI-VST-Plugins from the plugins' DSP code). Hold **Hold to hear the original** to compare.
+- **Practise a dance (0.9.0):** add a `.dance` file from the Choreography Workbook or the SI Music Editor (see [DANCE-FORMAT.md](DANCE-FORMAT.md)). The Play screen shows the section, 8-count and count as the music plays (exact beats, so songs that change tempo stay on the counts), the teacher's note for each 8-count, section buttons (tap to go there, tap the one you're in to loop it), ‹ › to step by 8-counts, and the formations on a small stage with "me" picked out. A newer copy of the same dance updates it; a copy without music asks for the song.
 - **For class:** a song list kept on the phone (plays with no internet), loop a section (Loop A, Loop B), Fade out, From the top, 10 s back and forward, lock-screen controls, and the screen stays on while music plays where the phone allows it.
 
 | Play | Songs | Sound | Surround |
@@ -20,6 +21,7 @@ Class music for dance teachers, on a phone. Part of the StreamingIdiot studio to
 - `modules/*.wasm`: `si-audio-fixer.wasm`, `si-mid-verb.wasm` and `si-room-eq.wasm` (Surround Wrap) from the SI-VST-Plugins release (now 1.12.0). To update an effect, replace the file with the one from a newer release.
 - Audio Fixer's simple controls map to the plugin's parameters as in the Recital Show Player (Glue, Tone and Width scale the four bands). Its starting points are the Show Player's presets.
 - Surround = Surround Wrap (virtual speakers, from the Room EQ plugin) plus **Spread** (plain JS in the chain worklet: side boost plus a mono-safe pseudo-stereo from the centre, so the whole room and headphones hear it wider, even on centred songs). Surround Wrap alone is made for one seat between two speakers, which is why it was hard to hear in a classroom (0.3.1). The "What's playing the music" choice sets the speaker angle, seat width and how much Spread; Headphones uses Spread only.
+- `js/dance.js` reads .dance zips (its own small zip reader, deflate through the browser's DecompressionStream) and works out section, 8-count and count; `js/stagecore.js` is a copy of the Choreography Workbook's app/stagecore.js (keep it identical) and draws the stage.
 - `js/store.js`: songs (the files, speed, loop and waveform) are kept in IndexedDB.
 
 The app runs three ways from the same `www/` folder:
