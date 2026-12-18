@@ -235,6 +235,71 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
     await page.evaluate(() => Engine.audio.pause());
   }
 
+  console.log('A .dance file: counts, sections, loop, formations');
+  {
+    // a 24 s song in a .dance zip: 16 beats at 120 BPM from 0.5 s, then 90 BPM (a tempo change, as in a medley)
+    const rate = 22050, n = rate * 24, wav = Buffer.alloc(44 + n * 2);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + n * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) wav.writeInt16LE(Math.round(Math.sin(i * 2 * Math.PI * 440 / rate) * 0.2 * 32767), 44 + i * 2);
+    const beats = []; for (let i = 0; i < 16; i++) beats.push(0.5 + i * 0.5); for (let i = 0; i < 16; i++) beats.push(8.5 + i * 2 / 3);
+    const project = { uid: 'test-dance-1', updated: 1, base: 0, title: 'Practice Dance', bpm: 120, offset: 0.5, phrase: 8,
+      sections: [{ name: 'Intro', start: 1 }, { name: 'Verse', start: 2 }, { name: 'Chorus', start: 4 }], notes: { 3: 'Step ball change, arms up on 5' },
+      dancers: [{ id: 'd1', name: 'Maya', color: '#E8508A' }, { id: 'd2', name: 'Ava', color: '#19A7BC' }],
+      formations: [{ id: 'f1', name: 'Line', at: 0, travel: 0, pos: { d1: [-4, 8], d2: [4, 8] } }, { id: 'f2', name: 'Diagonal', at: 16, travel: 8, pos: { d1: [-8, 16], d2: [8, 4] } }],
+      stage: { w: 36, d: 24, spike: 4, labels: 'pairs', floor: 'dark' }, audio: { name: 'practice.wav', duration: 24 } };
+    const zlib = require('zlib');
+    const crc = b => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1)); } return ~c >>> 0; };
+    const zip = entries => { const loc = [], cen = []; let off = 0;
+      for (const [name, raw] of entries) { const nm = Buffer.from(name), data = zlib.deflateRawSync(raw), c = crc(raw);
+        const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(8, 8); h.writeUInt32LE(c, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(nm.length, 26);
+        const e = Buffer.alloc(46); e.writeUInt32LE(0x02014b50, 0); e.writeUInt16LE(20, 4); e.writeUInt16LE(20, 6); e.writeUInt16LE(8, 10); e.writeUInt32LE(c, 16); e.writeUInt32LE(data.length, 20); e.writeUInt32LE(raw.length, 24); e.writeUInt16LE(nm.length, 28); e.writeUInt32LE(off, 42);
+        loc.push(h, nm, data); cen.push(e, nm); off += 30 + nm.length + data.length; }
+      const cd = Buffer.concat(cen), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+      return Buffer.concat([...loc, cd, end]); };
+    const pj = o => Buffer.from(JSON.stringify(o));
+    const dir = require('os').tmpdir(), f1 = path.join(dir, 'Practice Dance.dance'), f2 = path.join(dir, 'Practice Dance (plan only).dance');
+    fs.writeFileSync(f1, zip([['project.json', pj({ app: 'choreo-workbook', format: 1, project, si: { beats: [0.1, ...beats] }, studio: { kind: 'student', from: 'choreo-workbook', dancer: 'd1' } })], ['media/audio.wav', wav]]));
+    await page.click('.tabs button[data-v="vSongs"]');
+    const before = await page.evaluate(() => ClassPlayer.songs.length);
+    await page.setInputFiles('#addFiles', [f1]);
+    await page.waitForFunction(n => ClassPlayer.songs.length === n + 1, before);
+    const li = await page.$$eval('#songList li', l => l.map(x => x.textContent));
+    ok(li.some(t => /Practice Dance/.test(t) && /practice/.test(t)), 'the .dance file is added as a practice song');
+    await page.evaluate(async () => { await ClassPlayer.load(ClassPlayer.songs.find(s => s.dance), true); Engine.audio.pause(); });
+    await page.waitForFunction(() => Engine.audio.duration > 20);
+    const ui = await page.evaluate(() => ({ panel: !document.getElementById('dancePanel').hidden, chips: [...document.querySelectorAll('#secChips .sec b')].map(b => b.textContent), stage: !document.getElementById('stageCard').hidden, me: document.getElementById('meSel').value }));
+    ok(ui.panel && ui.chips.join(',') === 'Intro,Verse,Chorus', `counts panel with the sections: ${ui.chips.join(', ')}`);
+    ok(ui.stage && ui.me === 'd1', 'formations shown, with the dancer the copy was made for picked out');
+    const at = async t => { await page.evaluate(t => { Engine.audio.currentTime = t; }, t); await page.waitForTimeout(200);
+      return page.evaluate(() => ({ count: document.getElementById('dnCount').textContent, eight: document.getElementById('dnEight').textContent, sec: document.getElementById('dnSec').textContent, note: document.getElementById('dnNote').textContent, t: Engine.audio.currentTime, stage: document.getElementById('scName').textContent, me: document.querySelector('#stageSvg circle[stroke="#FFFFFF"]') ? [...document.querySelectorAll('#stageSvg circle[stroke="#FFFFFF"]')].map(c => +c.getAttribute('cx')) : [] })); };
+    let w = await at(2.6);
+    ok(w.count === '5' && /^8-count 1/.test(w.eight) && w.sec === 'Intro', `2.6 s is count 5 of the first 8-count (${w.count}, ${w.eight})`);
+    w = await at(11.2);
+    ok(w.count === '5' && /^8-count 3/.test(w.eight) && w.sec === 'Verse', `after the tempo change the counts still fit: 11.2 s is count 5 of 8-count 3 (${w.count}, ${w.eight})`);
+    ok(/arms up/.test(w.note), 'the teacher\'s note for that 8-count shows');
+    ok(/Diagonal/.test(w.stage), `the stage shows the dancers moving into the next formation (${w.stage})`);
+    await page.click('#eightNext'); await page.waitForTimeout(150);
+    w = await page.evaluate(() => ({ t: Engine.audio.currentTime, sec: document.getElementById('dnSec').textContent }));
+    ok(Math.abs(w.t - (8.5 + 8 * 2 / 3)) < 0.05 && w.sec === 'Chorus', `› goes to the next 8-count (${w.t.toFixed(2)} s, ${w.sec})`);
+    await page.click('#secChips .sec[data-i="2"]'); await page.waitForTimeout(150);
+    const lp = await page.evaluate(() => ClassPlayer.cur.loop);
+    ok(lp && Math.abs(lp.a - (8.5 + 8 * 2 / 3)) < 0.05 && lp.b > 23.9, `tapping the section you're in loops it (${lp && lp.a.toFixed(2)}–${lp && lp.b.toFixed(2)} s)`);
+    await page.click('#secChips .sec[data-i="2"]'); await page.waitForTimeout(150);
+    ok(await page.evaluate(() => !ClassPlayer.cur.loop), 'tapping it again stops the loop');
+    await page.click('#secChips .sec[data-i="1"]'); await page.waitForTimeout(150);
+    ok(Math.abs(await page.evaluate(() => Engine.audio.currentTime) - 4.5) < 0.05, 'tapping another section goes to its start');
+    await shot('6-dance.png');
+    // a newer copy, plan only (no music), of the same dance: updates it, doesn't add a second one
+    project.updated = 2; project.notes = { 3: 'New: turn on 7' };
+    fs.writeFileSync(f2, zip([['project.json', pj({ app: 'choreo-workbook', format: 1, project, studio: { kind: 'student', dancer: 'd1' } })]]));
+    await page.click('.tabs button[data-v="vSongs"]');
+    await page.setInputFiles('#addFiles', [f2]); await page.waitForTimeout(800);
+    const up = await page.evaluate(() => ({ n: ClassPlayer.songs.filter(s => s.dance).length, note: ClassPlayer.songs.find(s => s.dance).dance.notes[3], needs: ClassPlayer.songs.find(s => s.dance).needsAudio }));
+    ok(up.n === 1 && /turn on 7/.test(up.note) && !up.needs, 'a newer copy of the same dance updates it and keeps its music');
+    await page.click('.tabs button[data-v="vPlay"]');
+  }
+
   console.log('Without IndexedDB (songs kept in memory)');
   const p2 = await ctx.newPage();
   await p2.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { get() { throw new DOMException('blocked', 'SecurityError'); } }); });
