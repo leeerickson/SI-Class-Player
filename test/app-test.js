@@ -28,6 +28,11 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   console.log('Songs');
   await page.click('.tabs button[data-v="vSongs"]');
   await shot('0-empty.png');
+  const bar = await page.evaluate(() => { const n = document.querySelector('#stepSlot .si-steps'); return n && [...n.querySelectorAll('button')].map(b => b.textContent + (b.classList.contains('here') ? '*' : '')).join(); });
+  ok(bar === 'Music,Dance,Practise*,Show', `the studio step bar shows step 3, Practise (${bar})`);
+  await page.click('#stepSlot [data-step=dance]'); await page.waitForTimeout(150);
+  ok(await page.evaluate(() => { const c = document.querySelector('.si-step-card'); return !!c && /Workbook/.test(c.textContent) && c.querySelector('.si-step-go').textContent === 'Add a .dance'; }), 'Dance says the teacher sends a .dance, with an Add button');
+  await page.keyboard.press('Escape');
   await page.setInputFiles('#addFiles', [path.join(__dirname, 'media/tone-1k.mp3'), path.join(__dirname, 'media/Pink Noise Warm-up.mp3')]);
   await page.waitForFunction(() => document.querySelectorAll('#songList li').length === 2);
   ok(true, 'two songs added');
@@ -290,6 +295,21 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
     await page.click('#secChips .sec[data-i="1"]'); await page.waitForTimeout(150);
     ok(Math.abs(await page.evaluate(() => Engine.audio.currentTime) - 4.5) < 0.05, 'tapping another section goes to its start');
     await shot('6-dance.png');
+    { // the Music Editor's playhead: stars while playing, a magnifying glass above the finger while the waveform is held
+      await page.evaluate(() => Engine.audio.play()); await page.waitForTimeout(700);
+      const lit = await page.evaluate(() => { const c = document.getElementById('waveFx'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++; return n; });
+      await shot('7-stars.png');
+      await page.evaluate(() => Engine.audio.pause());
+      ok(lit > 30, `stars fly off the playhead while the song plays (${lit} lit pixels)`);
+      const b = await page.locator('#wave').boundingBox(), t0 = await page.evaluate(() => Engine.audio.currentTime);
+      const fx = b.x + t0 / 24 * b.width;
+      await page.mouse.move(fx, b.y + b.height / 3); await page.mouse.down(); await page.waitForTimeout(250);
+      const l = await page.evaluate(() => { const e = document.querySelector('.si-loupe'); if (!e || e.style.display !== 'block') return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+      await shot('8-magnifier.png');
+      await page.mouse.up(); await page.waitForTimeout(250);
+      const gone = await page.evaluate(() => document.querySelector('.si-loupe').style.display === 'none');
+      ok(l && (l.bottom <= b.y || l.top >= b.y + b.height) && gone, `holding the waveform shows the magnifying glass clear of the finger, letting go hides it (${l && Math.round(l.top)}-${l && Math.round(l.bottom)} vs waveform ${Math.round(b.y)}-${Math.round(b.y + b.height)})`);
+    }
     // a newer copy, plan only (no music), of the same dance: updates it, doesn't add a second one
     project.updated = 2; project.notes = { 3: 'New: turn on 7' };
     fs.writeFileSync(f2, zip([['project.json', pj({ app: 'choreo-workbook', format: 1, project, studio: { kind: 'student', dancer: 'd1' } })]]));

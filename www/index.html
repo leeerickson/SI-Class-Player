@@ -51,6 +51,7 @@
     <div class="seek">
       <div class="track" id="track">
         <canvas id="wave" aria-hidden="true"></canvas>
+        <canvas id="waveFx" aria-hidden="true"></canvas>
         <div class="loopband" id="loopBand" hidden><span>A</span><span>B</span></div>
         <div class="head" id="head"></div>
         <div class="played" id="played" hidden></div>
@@ -123,6 +124,7 @@
       <input type="file" id="attachFile" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.oga,.opus,.webm" hidden>
       <input type="file" id="addFiles" accept="audio/*,.dance,application/zip,.mp3,.m4a,.aac,.wav,.flac,.ogg,.oga,.opus,.webm" multiple hidden>
     </div>
+    <div class="step-slot" id="stepSlot"></div>
     <ol class="songs" id="songList"></ol>
     <label class="row-toggle"><span><b>Play the next song when one ends</b><small class="muted">Off: the music stops after each song</small></span><span class="switch"><input type="checkbox" id="autoNext"><span></span></span></label>
     <div class="empty" id="songsEmpty">
@@ -173,7 +175,7 @@
 
     <div class="about">
       <img src="icons/icon.svg" alt="" class="appicon sm">
-      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.10.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
+      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.11.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
     </div>
   </section>
 </main>

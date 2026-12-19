@@ -61,6 +61,7 @@ main{flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behav
 .seek{flex:1; display:flex; min-height:96px; max-height:260px}
 .seek .track{flex:1; position:relative; border-radius:10px; background:radial-gradient(120% 90% at 50% 50%,#101626,#080B12); box-shadow:0 0 0 1px var(--line) inset; overflow:hidden; touch-action:none; cursor:pointer}
 #wave{position:absolute; inset:0 0 18px; width:100%; height:calc(100% - 18px)}
+#waveFx{position:absolute; inset:0 0 18px; width:100%; height:calc(100% - 18px); pointer-events:none}
 .head{display:none}
 .loopband{position:absolute; top:0; bottom:18px; background:color-mix(in srgb,var(--tape-1) 13%,transparent); border-left:2px solid var(--tape-1); border-right:2px solid var(--tape-1); pointer-events:none}
 .loopband span{position:absolute; top:0; font:700 9px/1 var(--f-mono); background:var(--tape-1); color:#1a1400; padding:3px 4px; border-radius:0 0 4px 0}
@@ -274,3 +275,6 @@ select{-webkit-appearance:none; appearance:none; height:40px; padding:0 40px 0 1
 .sc-me{display:flex; align-items:center; gap:6px; font-size:12px}
 .sc-me select{max-width:130px; height:28px; border-radius:7px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); font-size:12px; padding:0 6px}
 #stageSvg{width:100%; height:170px; display:block}
+
+/* studio step bar under the Songs heading */
+.step-slot{margin:10px 0 4px}.step-slot .si-steps{max-width:100%; flex-wrap:wrap}
