@@ -130,9 +130,26 @@
   }
   $('autoNext').checked = !!S.autoNext;
   $('autoNext').addEventListener('change', e => { S.autoNext = e.target.checked; save(); });
-  $('addFiles').addEventListener('change', async e => {
-    const files = [...e.target.files]; e.target.value = '';
-    if (!files.length) return;
+  $('addFiles').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; addPicked(files); });
+  // Files that come from another app ("Open with" or "Share" on the phone, or opening a .dance on a computer where
+  // the web app is installed) are added the same way as files picked in Songs, then the first one opens.
+  window.ClassPlayerOpen = async (url, name) => {
+    try {
+      const blob = await (await fetch(url)).blob(), f = new File([blob], name || 'shared.dance', { type: blob.type });
+      const n = await addPicked([f], true); if (!n) toast(`Couldn't open ${name}.`, 5000);
+    } catch (err) { toast(`Couldn't open ${name}: ${err.message}`, 5000); }
+  };
+  // Files shared to the installed web app on Android wait in the service worker's cache (see sw.js).
+  (async () => {
+    if (!/[?&]shared=/.test(location.search) || !('caches' in window)) return;
+    history.replaceState(null, '', location.pathname);
+    const c = await caches.open('class-player-shared'), files = [];
+    for (const req of await c.keys()) { const r = await c.match(req); if (r) files.push(new File([await r.blob()], decodeURIComponent(r.headers.get('x-name') || 'shared.dance'), { type: r.headers.get('content-type') || '' })); await c.delete(req); }
+    if (files.length) addPicked(files, true);
+  })().catch(() => {});
+  if ('launchQueue' in window) launchQueue.setConsumer(async p => { const files = []; for (const h of p.files || []) { try { files.push(await h.getFile()); } catch (_) {} } if (files.length) addPicked(files, true); });
+  async function addPicked(files, open) {
+    if (!files.length) return 0;
     Store.persist();
     let order = songs.length ? Math.max(...songs.map(s => s.order)) + 1 : 0, added = [], dances = 0, updated = 0, waiting = 0;
     for (const f of files) {
@@ -153,9 +170,11 @@
     if (updated) msg += ` Updated ${updated} dance${updated === 1 ? '' : 's'} you already had (speed and loop kept).`;
     if (waiting) msg += ` ${waiting === 1 ? 'One dance came' : `${waiting} dances came`} without the music: tap it to add the song.`;
     toast(msg.trim() || 'Nothing added.', waiting || updated ? 6000 : 3000);
-    if (!cur && added[0] && !added[0].needsAudio) load(added[0], false);
+    if (open && added[0] && !added[0].needsAudio) load(added[0], true);
+    else if (!cur && added[0] && !added[0].needsAudio) load(added[0], false);
     queueWaves();
-  });
+    return added.length + updated;
+  }
   // A small waveform (and the length) for each song, worked out once when it's added.
   // Waveforms are worked out one song at a time, and only while nothing is playing: decoding a whole song is heavy
   // work for a phone and could make the music skip.

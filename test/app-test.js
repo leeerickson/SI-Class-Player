@@ -297,6 +297,14 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
     await page.setInputFiles('#addFiles', [f2]); await page.waitForTimeout(800);
     const up = await page.evaluate(() => ({ n: ClassPlayer.songs.filter(s => s.dance).length, note: ClassPlayer.songs.find(s => s.dance).dance.notes[3], needs: ClassPlayer.songs.find(s => s.dance).needsAudio }));
     ok(up.n === 1 && /turn on 7/.test(up.note) && !up.needs, 'a newer copy of the same dance updates it and keeps its music');
+    // opened from another app (Android/iOS "Open with", Share): the native side calls window.ClassPlayerOpen(url, name)
+    project.uid = 'test-dance-2'; project.title = 'Shared Dance';
+    const f3 = path.join(dir, 'Shared Dance.dance'); fs.writeFileSync(f3, zip([['project.json', pj({ app: 'choreo-workbook', format: 1, project })], ['media/audio.wav', wav]]));
+    await page.route('**/_capacitor_file_/**', r => r.fulfill({ body: fs.readFileSync(f3), contentType: 'application/octet-stream' }));
+    await page.evaluate(() => window.ClassPlayerOpen('/_capacitor_file_/data/cache/incoming/1-Shared Dance.dance', 'Shared Dance.dance'));
+    await page.waitForFunction(() => ClassPlayer.cur && ClassPlayer.cur.name === 'Shared Dance' && !document.getElementById('vPlay').hidden, null, { timeout: 10000 });
+    ok(true, 'a .dance opened from another app is added and opens on the Play screen');
+    await page.evaluate(() => Engine.audio.pause());
     await page.click('.tabs button[data-v="vPlay"]');
   }
 
