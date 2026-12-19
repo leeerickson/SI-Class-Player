@@ -63,12 +63,15 @@ class SiChain extends AudioWorkletProcessor {
   drop(f, err) { f.e = null; this.port.postMessage({ key: f.key, error: String(err && err.message || err) }); }
   process(inputs, outputs) {
     const inp = inputs[0] || [], out = outputs[0], n = out[0].length, L = this.L, R = this.R;
-    if (inp[0]) { L.set(inp[0].subarray(0, n)); R.set((inp[1] || inp[0]).subarray(0, n)); } else { L.fill(0); R.fill(0); }
-    for (const f of this.fx) {
+    // No new objects in here (no subarray, no closures): garbage collection on the audio thread can make the music skip.
+    if (inp[0]) { const a = inp[0], b = inp[1] || inp[0]; for (let i = 0; i < n; i++) { L[i] = a[i]; R[i] = b[i]; } } else { L.fill(0); R.fill(0); }
+    for (let k = 0; k < this.fx.length; k++) {
+      const f = this.fx[k];
       if (!f.e || f.idle) continue;
       try {
         if (f.mem !== f.e.memory.buffer) this.views(f);
-        f.inL.set(L.subarray(0, n)); f.inR.set(R.subarray(0, n));
+        const iL = f.inL, iR = f.inR;
+        for (let i = 0; i < n; i++) { iL[i] = L[i]; iR[i] = R[i]; }
         f.e.si_process(n);
         let sum = 0; const oL = f.outL, oR = f.outR;
         for (let i = 0; i < n; i++) sum += oL[i] * 0 + oR[i] * 0;
@@ -78,12 +81,14 @@ class SiChain extends AudioWorkletProcessor {
           continue;
         }
         f.bad = 0;
-        L.set(oL.subarray(0, n)); R.set(oR.subarray(0, n));
+        for (let i = 0; i < n; i++) { L[i] = oL[i]; R[i] = oR[i]; }
         if (f.bypass && f.fade > 0 && --f.fade === 0) f.idle = true;
       } catch (err) { this.drop(f, err); }
     }
     this.spread(n);
-    out[0].set(L.subarray(0, n)); if (out[1]) out[1].set(R.subarray(0, n));
+    const o0 = out[0], o1 = out[1];
+    for (let i = 0; i < n; i++) o0[i] = L[i];
+    if (o1) for (let i = 0; i < n; i++) o1[i] = R[i];
     return true;
   }
   spread(n) {

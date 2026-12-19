@@ -65,7 +65,14 @@ const Engine = (() => {
     if (mode === 'simple') return Promise.resolve(false);
     if (ctx) { if (ctx.state !== 'running') ctx.resume(); return starting; }
     const AC = window.AudioContext || window.webkitAudioContext;
-    ctx = new AC({ latencyHint: 'playback' });
+    // How much sound is computed ahead. Chrome's 'playback' setting is only about 20 ms on Android (1024 samples), so
+    // any hiccup longer than that on the phone (another app, the screen, the phone saving power) is a skip you hear.
+    // 'Large' asks for about 170 ms, the most Chrome allows (8192 samples): the music rides over hiccups 8 times longer.
+    // The cost is that a tap reaches the sound about a sixth of a second later. Default on Android (0.13.0).
+    let b = ''; try { b = localStorage.getItem('cp-buffer') || ''; } catch (_) {}
+    Engine.buffer = b === 'large' || b === 'normal' ? b : /Android/i.test(navigator.userAgent) ? 'large' : 'normal';
+    try { ctx = new AC({ latencyHint: Engine.buffer === 'large' ? 0.17 : 'playback' }); } catch (_) { ctx = new AC({ latencyHint: 'playback' }); }
+    watchSkips();
     ctx.resume();
     starting = (async () => {
       // safety limiter, only in the path while an effect is on (Weight, Air and the reverb add level); it catches peaks
@@ -118,6 +125,30 @@ const Engine = (() => {
     })();
     starting.catch(err => { Engine.startError = String(err && err.message || err); });
     return starting;
+  }
+
+  /* ---------- skip counter (Sound > Playback shows it) ---------- */
+  // Chrome's own count of gaps in the sound (AudioContext.playbackStats) where the phone has it; otherwise a count
+  // from the clocks: if the audio clock falls behind the real clock while a song plays, the sound had a gap.
+  let skipsOwn = 0, skipTimeOwn = 0, lastTs = null;
+  function watchSkips() {
+    setInterval(() => {
+      if (!ctx || ctx.state !== 'running' || player.paused || !ctx.getOutputTimestamp) { lastTs = null; return; }
+      const ts = ctx.getOutputTimestamp();
+      if (!ts || !ts.performanceTime) { lastTs = null; return; }
+      if (lastTs) {
+        const lag = (ts.performanceTime - lastTs.performanceTime) / 1000 - (ts.contextTime - lastTs.contextTime);
+        if (lag > 0.025) { skipsOwn++; skipTimeOwn += lag; }
+      }
+      lastTs = ts;
+    }, 1000);
+  }
+  function stats() {
+    if (!ctx) return null;
+    const ps = ctx.playbackStats;
+    const own = !ps || typeof ps.underrunEvents !== 'number';
+    return { buffer: ctx.baseLatency || 0, output: ctx.outputLatency || 0, skips: own ? skipsOwn : ps.underrunEvents,
+      skipTime: own ? skipTimeOwn : ps.underrunDuration || 0, counted: own ? 'clock' : 'browser' };
   }
 
   /* ---------- the player the page uses ---------- */
@@ -341,6 +372,7 @@ const Engine = (() => {
   function effects() { return Object.values(slots).map(s => s.info()); }
   function setMode(m) { try { localStorage.setItem('cp-engine', m); } catch (_) {} }
   function setQuality(q) { try { localStorage.setItem('cp-quality', q); } catch (_) {} }
-  return { audio: player, start, apply, get limiter() { return !!limOn; }, get untouched() { return mode === 'smooth' && player.path() === 'direct' && !anyEffect() && !!chain && master === 1; }, setMaster, get volume() { return master; }, setCompare, setSpeed, fadeOut, cancelFade, effects, setMode, setQuality, get mode() { return mode; },
-    get ready() { return !!slots.fixer; }, get ctx() { return ctx; }, analyser: null, effectsError: '', startError: '', stretchQuality: '' };
+  function setBuffer(b) { try { localStorage.setItem('cp-buffer', b); } catch (_) {} }
+  return { audio: player, start, apply, get limiter() { return !!limOn; }, get untouched() { return mode === 'smooth' && player.path() === 'direct' && !anyEffect() && !!chain && master === 1; }, setMaster, get volume() { return master; }, setCompare, setSpeed, fadeOut, cancelFade, effects, setMode, setQuality, setBuffer, stats, get mode() { return mode; },
+    get ready() { return !!slots.fixer; }, get ctx() { return ctx; }, analyser: null, effectsError: '', startError: '', stretchQuality: '', buffer: '' };
 })();

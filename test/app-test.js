@@ -207,6 +207,31 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   await page.waitForFunction(() => window.ClassPlayer && Engine.mode === 'smooth');
   ok(true, 'back to the smooth engine');
 
+  console.log('Large sound buffer (the Android default from 0.13.0)');
+  {
+    await page.click('.tabs button[data-v="vSound"]');
+    await Promise.all([page.waitForNavigation(), page.selectOption('#bufferSel', 'large')]);
+    await page.waitForFunction(() => window.ClassPlayer && ClassPlayer.songs.length === 1);
+    await page.click('.tabs button[data-v="vPlay"]');
+    await page.click('#play'); await page.waitForTimeout(1500);
+    const lb = await page.evaluate(() => ({ buffer: Engine.buffer, base: Engine.ctx.baseLatency, stats: Engine.stats() }));
+    ok(lb.buffer === 'large' && lb.base >= 0.1, `asks for a large buffer (${Math.round(lb.base * 1000)} ms)`);
+    const levels = async () => page.evaluate(async () => { const an = Engine.analyser, b = new Float32Array(an.fftSize); let pk = 0; for (let k = 0; k < 10; k++) { an.getFloatTimeDomainData(b); for (const v of b) pk = Math.max(pk, Math.abs(v)); await new Promise(r => setTimeout(r, 50)); } return pk; });
+    for (const r of [0.85, 1]) {
+      await page.evaluate(r => ClassPlayer.setSpeed(r), r); await page.waitForTimeout(800);
+      const t0 = await page.evaluate(() => Engine.audio.currentTime); await page.waitForTimeout(2000);
+      const t1 = await page.evaluate(() => Engine.audio.currentTime), pk = await levels();
+      ok(Math.abs((t1 - t0) / 2 - r) < 0.08 && pk > 0.01, `plays at ${Math.round(r * 100)}% with sound out (${((t1 - t0) / 2).toFixed(2)} s per second, peak ${pk.toFixed(2)})`);
+    }
+    await page.evaluate(() => Engine.audio.pause());
+    await page.click('.tabs button[data-v="vSound"]'); await page.waitForTimeout(1300);
+    const hint = await page.$eval('#skipHint', e => e.textContent);
+    ok(/Buffer \d+ ms/.test(hint) && /gaps in the sound/i.test(hint), `Playback shows the buffer and the gap count ("${hint}")`);
+    await Promise.all([page.waitForNavigation(), page.selectOption('#bufferSel', 'normal')]);
+    await page.waitForFunction(() => window.ClassPlayer && ClassPlayer.songs.length === 1);
+    await page.click('.tabs button[data-v="vPlay"]');
+  }
+
   console.log('High quality: untouched at 100% with effects off');
   {
     const rate = await page.evaluate(() => { const c = new AudioContext(); const r = c.sampleRate; c.close(); return r; });

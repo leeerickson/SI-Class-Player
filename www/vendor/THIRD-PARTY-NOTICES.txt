@@ -17,4 +17,5 @@ WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEM
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Modified by SI Class Player: the worklet skips processing (outputs silence) after it has been inactive for half a second.
+Modified by SI Class Player: the worklet skips processing (outputs silence) after it has been inactive for half a second,
+and its process() keeps its memory views and makes no new objects per block (no garbage collection on the audio thread).

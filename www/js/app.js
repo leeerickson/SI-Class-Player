@@ -735,6 +735,18 @@
       + '. With every effect off nothing else touches the sound; with effects on, a safety limiter catches peaks.'
       + (Engine.ctx ? ` Output ${(Engine.ctx.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz.` : ''); };
   engineHint();
+  $('bufferSel').value = Engine.buffer || (/Android/i.test(navigator.userAgent) ? 'large' : 'normal');
+  $('bufferSel').addEventListener('change', e => { Engine.setBuffer(e.target.value); toast('Restarting the player with the new setting…', 3000); setTimeout(() => location.reload(), 900); });
+  // Skips since the player started, so a teacher can tell us if the music still breaks up, and on which setting.
+  setInterval(() => {
+    if ($('vSound').hidden) return;
+    const st = Engine.stats(), el = $('skipHint');
+    if (!st) { el.textContent = ''; return; }
+    const ms = v => `${Math.round(v * 1000)} ms`;
+    el.textContent = `Buffer ${ms(st.buffer)}${st.output ? `, speaker delay ${ms(st.output)}` : ''}. `
+      + (st.skips ? `Gaps in the sound since the player started: ${st.skips} (${ms(st.skipTime)} in all).` : 'No gaps in the sound since the player started.')
+      + (st.counted === 'clock' ? ' (counted from the clocks)' : '');
+  }, 1000);
   $('fxFixer').hidden = $('fxVerb').hidden = $('fxWrap').hidden = $('flow').hidden = Engine.mode === 'simple';
   $('engineSel').addEventListener('change', e => { Engine.setMode(e.target.value); A.pause(); location.reload(); });
   ['fixer', 'verb', 'wrap'].forEach(k => fxCard(k));
