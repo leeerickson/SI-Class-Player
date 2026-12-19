@@ -298,12 +298,14 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
     { // the Music Editor's playhead: stars while playing, a magnifying glass above the finger while the waveform is held
       await page.evaluate(() => Engine.audio.play()); await page.waitForTimeout(700);
       const lit = await page.evaluate(() => { const c = document.getElementById('waveFx'), g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++; return n; });
+      await shot('7-stars.png');
       await page.evaluate(() => Engine.audio.pause());
       ok(lit > 30, `stars fly off the playhead while the song plays (${lit} lit pixels)`);
       const b = await page.locator('#wave').boundingBox(), t0 = await page.evaluate(() => Engine.audio.currentTime);
       const fx = b.x + t0 / 24 * b.width;
       await page.mouse.move(fx, b.y + b.height / 3); await page.mouse.down(); await page.waitForTimeout(250);
       const l = await page.evaluate(() => { const e = document.querySelector('.si-loupe'); if (!e || e.style.display !== 'block') return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+      await shot('8-magnifier.png');
       await page.mouse.up(); await page.waitForTimeout(250);
       const gone = await page.evaluate(() => document.querySelector('.si-loupe').style.display === 'none');
       ok(l && (l.bottom <= b.y || l.top >= b.y + b.height) && gone, `holding the waveform shows the magnifying glass clear of the finger, letting go hides it (${l && Math.round(l.top)}-${l && Math.round(l.bottom)} vs waveform ${Math.round(b.y)}-${Math.round(b.y + b.height)})`);
