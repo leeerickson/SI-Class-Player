@@ -710,4 +710,14 @@
   window.ClassPlayer = { S, Engine, load, engineSettings, setVol, get cur() { return cur; }, setSpeed, get songs() { return songs; } }; // for tests
   // the studio tools' shared motion (si-motion.js): sliders fill with teal, pages slide in
   if (window.SIMotion) { SIMotion.faders(); SIMotion.watchPages('.view'); }
+  // the studio step bar: Music, Dance, Practise, Show. The Class Player is step 3.
+  if (window.SIMotion && SIMotion.stepBar && document.getElementById('stepSlot')) {
+    const add = () => document.getElementById('addFiles').click();
+    document.getElementById('stepSlot').append(SIMotion.stepBar('practise', {
+      music: { text: 'Your teacher makes and cuts the music in SI Music Editor, then makes the dance from it.', label: 'Add a .dance', run: add },
+      dance: { text: 'Your teacher makes the counts and formations in the Choreography Workbook and sends you a .dance file. Add it here to practise.', label: 'Add a .dance', run: add },
+      practise: { text: "You're here: step 3 of 4. Slow it down, loop a section and watch where you stand." },
+      show: { text: 'On the night, the show computer plays every number in Recital Show Player.' }
+    }));
+  }
 })();

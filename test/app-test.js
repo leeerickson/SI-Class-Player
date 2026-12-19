@@ -28,6 +28,11 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   console.log('Songs');
   await page.click('.tabs button[data-v="vSongs"]');
   await shot('0-empty.png');
+  const bar = await page.evaluate(() => { const n = document.querySelector('#stepSlot .si-steps'); return n && [...n.querySelectorAll('button')].map(b => b.textContent + (b.classList.contains('here') ? '*' : '')).join(); });
+  ok(bar === 'Music,Dance,Practise*,Show', `the studio step bar shows step 3, Practise (${bar})`);
+  await page.click('#stepSlot [data-step=dance]'); await page.waitForTimeout(150);
+  ok(await page.evaluate(() => { const c = document.querySelector('.si-step-card'); return !!c && /Workbook/.test(c.textContent) && c.querySelector('.si-step-go').textContent === 'Add a .dance'; }), 'Dance says the teacher sends a .dance, with an Add button');
+  await page.keyboard.press('Escape');
   await page.setInputFiles('#addFiles', [path.join(__dirname, 'media/tone-1k.mp3'), path.join(__dirname, 'media/Pink Noise Warm-up.mp3')]);
   await page.waitForFunction(() => document.querySelectorAll('#songList li').length === 2);
   ok(true, 'two songs added');
