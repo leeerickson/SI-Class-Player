@@ -441,6 +441,27 @@
     if (now - lastTick > 120 || seeking) { lastTick = now; tick(); }
     if (now - lastMeter > 90) { lastMeter = now; drawMeter(); }
     if (cur && cur.dance) danceTick();
+    waveFx();
+  }
+  // The Music Editor's playhead (si-motion.js): stars fly off the scan beam while the song plays, in the colour of the
+  // .dance section (a burst on each count, a big one on 1), and a magnifying glass above your finger while you hold the
+  // waveform. Drawn on their own layer so the waveform itself isn't redrawn for them.
+  const playFx = window.SIMotion && SIMotion.playhead ? SIMotion.playhead() : null, FX_TAPES = ['#F2C200', '#E8508A', '#19A7BC', '#45A852', '#F07B24', '#9A6BF7'];
+  let fxShown = false;
+  function waveFx() {
+    if (!playFx) return;
+    const cv = $('waveFx'), playing = !!cur && !A.paused;
+    if (!playing && !playFx.busy() && !seeking) { if (fxShown) { cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); playFx.loupe($('wave'), { show: false }); fxShown = false; } return; }
+    fxShown = true;
+    const r = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    if (W < 20 || H < 20) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const g = cv.getContext('2d'), d = A.duration || (cur && cur.duration) || 0, t = A.currentTime || 0, f = d ? clamp(t / d, 0, 1) : 0;
+    g.clearRect(0, 0, W, H);
+    let color = '#7FD6E3', beat = null, one = false;
+    if (cur && cur.dance) { const w = Dance.where(cur.dance, t, d || 1e6); if (w.count) { beat = `${w.eight}:${w.count}`; one = w.count === 1; if (w.section >= 0) color = FX_TAPES[w.section % 6]; } }
+    playFx.sparkles(g, { x: f * W, top: 0, h: H, W, d: dpr, playing, color, beat, one, maxSparks: 60, glow: false });
+    playFx.loupe($('wave'), { x: f * r.width, top: 0, h: r.height, show: seeking, lift: 10, label: fmt(t) });
   }
   const track = $('track');
   function seekAt(ev) { const r = track.getBoundingClientRect(), d = A.duration || 0; if (d) A.currentTime = clamp((ev.clientX - r.left) / r.width, 0, 1) * d; }
