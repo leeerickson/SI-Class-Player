@@ -57,11 +57,22 @@
   S = { ...DEFAULTS, ...(S || {}) };
   for (const k of ['fixer', 'verb', 'wrap']) S[k] = { ...DEFAULTS[k], ...(S[k] || {}) };
   const save = () => { try { localStorage.setItem('cp-settings', JSON.stringify(S)); } catch (_) {} };
+  // A song the SI Music Editor saved with its Audio Fixer or Mid Verb already in the sound (DANCE-FORMAT.md, "Sound
+  // already processed"): from the .dance, or from the note inside an MP3 or WAV (read once, kept as s.fileFx).
+  const processedOf = s => (s && ((s.dance && s.dance.processed) || s.fileFx)) || null;
   function engineSettings() {
-    const setup = WRAP_SETUPS.find(w => w.id === S.wrap.setup) || WRAP_SETUPS[0];
-    return { fixer: S.fixer, verb: S.verb, wrap: { ...S.wrap, angle: setup.angle || 10, seat: setup.seat ?? 1, module: setup.module !== false, spread: setup.spread } };
+    const setup = WRAP_SETUPS.find(w => w.id === S.wrap.setup) || WRAP_SETUPS[0], p = processedOf(cur) || {};
+    return { fixer: p.fixer ? { ...S.fixer, on: false } : S.fixer, verb: p.verb ? { ...S.verb, on: false } : S.verb, wrap: { ...S.wrap, angle: setup.angle || 10, seat: setup.seat ?? 1, module: setup.module !== false, spread: setup.spread } };
   }
-  function applyFx() { Engine.apply(engineSettings()); save(); badge(); tags(); }
+  function applyFx() { Engine.apply(engineSettings()); save(); badge(); tags(); fxSkip(); }
+  // Says on the Sound tab when the song already has the Fixer or Verb in it, so this app's is off for it.
+  function fxSkip() {
+    const p = processedOf(cur) || {};
+    for (const [k, name] of [['fixer', 'Audio Fixer'], ['verb', 'Mid Verb']]) {
+      const el = $(`${k}Skip`); if (!el) continue; el.hidden = !p[k];
+      if (p[k]) el.textContent = `Off for "${cur.name}": the SI Music Editor already put the ${name}${typeof p[k] === 'string' ? ` (${p[k]})` : ''} into this song. It's back on for songs without it.`;
+    }
+  }
 
   /* ---------- tabs ---------- */
   function show(v) {
@@ -81,9 +92,9 @@
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.v)));
   $('fxBadge').addEventListener('click', () => show('vSound'));
   function badge() {
-    const n = ['fixer', 'verb', 'wrap'].filter(k => S[k].on).length;
+    const e = engineSettings(), n = ['fixer', 'verb', 'wrap'].filter(k => e[k].on).length;
     $('fxBadgeText').textContent = n ? `${n} effect${n > 1 ? 's' : ''}` : 'Effects off';
-    document.querySelectorAll('.cd, #flow span[data-k]').forEach(d => d.classList.toggle('on', !!S[d.dataset.k].on));
+    document.querySelectorAll('.cd, #flow span[data-k]').forEach(d => d.classList.toggle('on', !!e[d.dataset.k].on));
   }
 
   /* ---------- songs ---------- */
@@ -103,6 +114,7 @@
       if (s.loop) meta.append(h('span', { class: 'l' }, 'loop'));
       if (s.dance) meta.append(h('span', { class: 'd' }, s.dance.studio && s.dance.studio.kind === 'student' ? 'practice' : 'dance'));
       if (s.needsAudio) meta.append(h('span', { class: 'w' }, 'needs its music'));
+      if (processedOf(s)) meta.append(h('span', { class: 'p', title: 'The SI Music Editor already put its effects into this song' }, 'fx in song'));
       const li = h('li', { class: cur && cur.id === s.id ? 'cur' : '' },
         h('button', { type: 'button', class: 'song', onclick: () => load(s, true) }, num, h('span', { class: 'sname' }, h('b', null, s.name), meta)),
         h('button', { type: 'button', class: 'mini', 'aria-label': `Move ${s.name} up`, disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, icon('up')),
@@ -219,6 +231,7 @@
       return;
     }
     cur = s;
+    applyFx();
     setSpeed(s.speed || 1, false);
     loop = s.loop ? { ...s.loop } : null; loopStage = loop ? 2 : 0; loopUi();
     setNow(); danceSetup(); drawWave(true); refreshSongs();
@@ -227,6 +240,10 @@
     const my = loading = (async () => {
       const blob = await Store.file(s.id);
       if (!s.fmt && blob) FileInfo.probe(blob, s.duration).then(r => { s.fmt = FileInfo.label(r); s.lossless = r.lossless; s.alac = r.codec === 'ALAC'; Store.save(s); if (cur === s) tags(); }).catch(() => {});
+      if (s.fileFx === undefined && blob) { // the Music Editor's note inside the file, read once
+        s.fileFx = await blob.slice(0, SIProcessed.HEAD).arrayBuffer().then(b => SIProcessed.fromBytes(new Uint8Array(b))).catch(() => null);
+        Store.save(s); if (s.fileFx && cur === s) { applyFx(); refreshSongs(); }
+      }
       await A.loadBlob(blob);
       if (s.fmt && !s.lossless && /kbps/.test(s.fmt) && A.duration) { // bit rate needs the real length
         const r = await FileInfo.probe(blob, A.duration).catch(() => null); if (r) { s.fmt = FileInfo.label(r); Store.save(s); }

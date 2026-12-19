@@ -143,6 +143,7 @@
     <div class="card fx" id="fxFixer">
       <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t1">AF</span><span class="fx-t"><span class="h2">Audio Fixer</span><span class="muted">Fuller bass, clearer top</span></span><svg class="chev"><use href="#i-chev"/></svg></button><label class="switch"><input type="checkbox" id="fixerOn" aria-label="Audio Fixer on"><span></span></label></div>
       <div class="fx-body">
+      <p class="fx-skip" id="fixerSkip" hidden></p>
       <label class="field"><span class="flabel">Starting point</span><select id="fixerPreset"></select></label>
       <div class="sliders" id="fixerSliders"></div>
       </div>
@@ -151,6 +152,7 @@
     <div class="card fx" id="fxVerb">
       <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t2">MV</span><span class="fx-t"><span class="h2">Mid Verb</span><span class="muted">A touch of room</span></span><svg class="chev"><use href="#i-chev"/></svg></button><label class="switch"><input type="checkbox" id="verbOn" aria-label="Mid Verb on"><span></span></label></div>
       <div class="fx-body">
+      <p class="fx-skip" id="verbSkip" hidden></p>
       <div class="sliders" id="verbSliders"></div>
       </div>
     </div>
@@ -175,7 +177,7 @@
 
     <div class="about">
       <img src="icons/icon.svg" alt="" class="appicon sm">
-      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.11.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
+      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.12.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
     </div>
   </section>
 </main>
@@ -195,6 +197,7 @@
 <script src="js/si-motion.js"></script>
 <script src="js/store.js"></script>
 <script src="js/fileinfo.js"></script>
+<script src="js/si-processed.js"></script>
 <script src="js/dance.js"></script>
 <script src="js/stagecore.js"></script>
 <script src="vendor/SignalsmithStretch.js"></script>

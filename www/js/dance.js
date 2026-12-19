@@ -55,7 +55,9 @@ const Dance = (() => {
     }
     if (beats && (beats.length < 8 || beats.some((x, i) => i && !(x > beats[i - 1])))) beats = null;
     const studio = data.studio && typeof data.studio === 'object' ? data.studio : {};
+    const SIP = typeof SIProcessed !== 'undefined' ? SIProcessed : null;
     return {
+      processed: SIP ? SIP.normalize(p.audio && p.audio.processed) : null,
       uid: p.uid || '', updated: +p.updated || 0, title: p.title || '', style: p.style || '',
       bpm: num(p.bpm, 120), offset: +p.offset || 0, beats, phrase: num(p.phrase, 8),
       sections: Array.isArray(p.sections) && p.sections.length ? p.sections.filter(s => s && s.name).map(s => ({ name: String(s.name), start: Math.max(1, Math.round(+s.start || 1)) })) : [],

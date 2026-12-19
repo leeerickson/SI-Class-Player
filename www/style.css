@@ -247,6 +247,8 @@ select{-webkit-appearance:none; appearance:none; height:40px; padding:0 40px 0 1
 /* ---------- a .dance file: where the dance is, sections, notes, formations ---------- */
 :root{--floor:#262B3B; --floor-line:#3A4157; --floor-ink:#E9EBF4; --floor-muted:#8F97B3}
 .sname small .d{color:var(--tape-3)} .sname small .w{color:var(--tape-2)}
+.sname small .p{color:#ffc440}
+.fx-skip{margin:4px 0 10px; padding:8px 10px; border-radius:10px; font-size:13px; background:rgba(255,196,64,.12); border:1px solid rgba(255,196,64,.45)}
 .dance{display:flex; flex-direction:column; gap:8px; border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:8px 8px 10px}
 .dance-now{display:flex; align-items:center; gap:8px}
 .dn-mid{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; padding-left:4px}

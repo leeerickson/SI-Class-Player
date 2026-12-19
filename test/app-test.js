@@ -325,6 +325,34 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
     await page.waitForFunction(() => ClassPlayer.cur && ClassPlayer.cur.name === 'Shared Dance' && !document.getElementById('vPlay').hidden, null, { timeout: 10000 });
     ok(true, 'a .dance opened from another app is added and opens on the Play screen');
     await page.evaluate(() => Engine.audio.pause());
+    // with every effect off, the next song still opens (0.11.0 hung on "Preparing" here: a mono song's buffer was listed
+    // twice when the stretcher let go of it, and postMessage refused it)
+    const offOk = await page.evaluate(() => Promise.race([new Promise(r => setTimeout(() => r(false), 15000)), (async () => {
+      document.getElementById('fixerOn').click(); document.getElementById('verbOn').click();
+      const all = !ClassPlayer.S.fixer.on && !ClassPlayer.S.verb.on && !ClassPlayer.S.wrap.on;
+      await ClassPlayer.load(ClassPlayer.songs.find(s => s.name === 'Practice Dance'), true); Engine.audio.pause();
+      document.getElementById('fixerOn').click(); document.getElementById('verbOn').click(); return all; })()]));
+    ok(offOk, 'with every effect off, the next song still opens');
+    // a song the SI Music Editor saved with its Audio Fixer and Mid Verb already in it: ours are off for it only
+    project.uid = 'test-dance-3'; project.title = 'Editor Song'; project.audio = { name: 'Editor Song.wav', processed: { fixer: 'Gentle Music Master', verb: 'Studio Booth', by: 'si-music-editor' } };
+    const f4 = path.join(dir, 'Editor Song.dance'); fs.writeFileSync(f4, zip([['project.json', pj({ app: 'choreo-workbook', format: 1, project })], ['media/audio.wav', wav]]));
+    await page.click('.tabs button[data-v="vSongs"]');
+    await page.setInputFiles('#addFiles', [f4]); await page.waitForFunction(() => ClassPlayer.songs.some(s => s.name === 'Editor Song'));
+    const fx = await page.evaluate(async () => { const s = ClassPlayer.songs.find(s => s.name === 'Editor Song'); await ClassPlayer.load(s, true); Engine.audio.pause();
+      const e = ClassPlayer.engineSettings(), note = document.getElementById('fixerSkip');
+      const r = { fixer: e.fixer.on, verb: e.verb.on, note: !note.hidden && note.textContent, tag: [...document.querySelectorAll('#songList li')].some(li => /Editor Song/.test(li.textContent) && /fx in song/.test(li.textContent)) };
+      await ClassPlayer.load(ClassPlayer.songs.find(s => !s.dance && !s.fileFx && !s.needsAudio), true); Engine.audio.pause(); const o = ClassPlayer.engineSettings();
+      return { ...r, after: o.fixer.on && o.verb.on, noteGone: document.getElementById('fixerSkip').hidden }; });
+    ok(fx.fixer === false && fx.verb === false && /already put the Audio Fixer \(Gentle Music Master\)/.test(fx.note) && fx.tag, `a song with the Editor's effects already in it plays with ours off, and says so (${JSON.stringify(fx)})`);
+    ok(fx.after && fx.noteGone, 'the next song without that note gets the effects back');
+    // the same note inside a plain MP3 (ID3 TXXX SI_PROCESSED)
+    const j = Buffer.from(JSON.stringify({ verb: true, by: 'si-music-editor' })), body = Buffer.concat([Buffer.from([3]), Buffer.from('SI_PROCESSED\0'), j]);
+    const fr = Buffer.concat([Buffer.from('TXXX'), Buffer.from([0, 0, body.length >> 7, body.length & 127]), Buffer.from([0, 0]), body]);
+    const mp3 = fs.readFileSync(path.join(__dirname, 'media/tone-1k.mp3')), id3 = Buffer.concat([Buffer.from('ID3'), Buffer.from([4, 0, 0, 0, 0, fr.length >> 7, fr.length & 127]), fr]);
+    const f5 = path.join(dir, 'Verb In Song.mp3'); fs.writeFileSync(f5, Buffer.concat([id3, mp3]));
+    await page.setInputFiles('#addFiles', [f5]); await page.waitForFunction(() => ClassPlayer.songs.some(s => /Verb In Song/.test(s.name)));
+    const m = await page.evaluate(async () => { await ClassPlayer.load(ClassPlayer.songs.find(s => /Verb In Song/.test(s.name)), true); Engine.audio.pause(); const e = ClassPlayer.engineSettings(); return { fixer: e.fixer.on, verb: e.verb.on }; });
+    ok(m.fixer === true && m.verb === false, `an MP3 whose tag says the Verb is in it plays with only the Verb off (${JSON.stringify(m)})`);
     await page.click('.tabs button[data-v="vPlay"]');
   }
 
