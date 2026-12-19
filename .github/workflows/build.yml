@@ -5,7 +5,7 @@ on:
 permissions:
   contents: write
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,19 +23,67 @@ jobs:
         run: |
           npx cap sync android
           cd android && (./gradlew --no-daemon assembleDebug || (sleep 60 && ./gradlew --no-daemon assembleDebug))
+      - name: Name the APK by version
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "si-class-player-$(node -p "require('./package.json').version").apk"
       - uses: actions/upload-artifact@v4
         with:
           name: si-class-player-android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-      - name: Release on main, once per package.json version, with the APK
-        if: github.ref == 'refs/heads/main'
+          path: si-class-player-*.apk
+
+  ios:
+    # Unsigned iPhone build: there is no Apple Developer account in this repo's secrets yet,
+    # so the .ipa has to be signed on install (Sideloadly or AltStore with a free Apple ID).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Copy the web app into the iOS project and install CocoaPods
+        run: npx cap sync ios
+      - name: Build the app (no code signing)
+        run: |
+          V=$(node -p "require('./package.json').version")
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath ios/build \
+            MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+      - name: Package the .ipa
+        run: |
+          V=$(node -p "require('./package.json').version")
+          APP=ios/build/Build/Products/Release-iphoneos/App.app
+          test -d "$APP"
+          mkdir Payload && cp -R "$APP" Payload/
+          zip -qry "si-class-player-$V.ipa" Payload
+          ls -l "si-class-player-$V.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: si-class-player-ios
+          path: si-class-player-*.ipa
+
+  release:
+    # On main, once per package.json version: the APK and the .ipa on one release.
+    if: github.ref == 'refs/heads/main'
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=$(node -p "require('./package.json').version")
-          cp android/app/build/outputs/apk/debug/app-debug.apk "si-class-player-$V.apk"
+          ls -l dist
           if gh release view "v$V" >/dev/null 2>&1; then
-            gh release upload "v$V" "si-class-player-$V.apk" --clobber
+            gh release upload "v$V" dist/* --clobber
+            gh release edit "v$V" --notes-file docs/release-notes.md
           else
-            gh release create "v$V" "si-class-player-$V.apk" --target "$GITHUB_SHA" --title "SI Class Player $V" --notes-file docs/release-notes.md
+            gh release create "v$V" dist/* --target "$GITHUB_SHA" --title "SI Class Player $V" --notes-file docs/release-notes.md
           fi

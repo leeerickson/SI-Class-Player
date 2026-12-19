@@ -28,7 +28,7 @@ Class music for dance teachers, on a phone. Part of the StreamingIdiot studio to
 
 The app runs three ways from the same `www/` folder:
 
-1. **Android and iPhone app** (Capacitor 6): `npm install`, then `npm run android` (opens Android Studio) or `npm run ios` (opens Xcode on a Mac). CI builds a debug APK on every push; on main it is attached to the release for the version in package.json (Releases → si-class-player-X.Y.Z.apk). Raise the version for a new release.
+1. **Android and iPhone app** (Capacitor 6): `npm install`, then `npm run android` (opens Android Studio) or `npm run ios` (opens Xcode on a Mac). CI builds a debug APK and an unsigned iPhone `.ipa` (macOS runner, `xcodebuild` with code signing off) on every push; on main both are attached to the release for the version in package.json (Releases → si-class-player-X.Y.Z.apk / .ipa). The `.ipa` is signed at install time with Sideloadly or AltStore until there is an Apple Developer account. Raise the version for a new release.
 2. **Installable web app**: host `www/` on any HTTPS site and use "Add to Home Screen". `sw.js` keeps it working offline.
 3. **Browser, for development**: `npm run serve`, then open http://localhost:8080.
 
