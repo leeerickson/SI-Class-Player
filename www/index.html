@@ -13,6 +13,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="si-studio.css">
+<link rel="stylesheet" href="si-fx.css">
 </head>
 <body>
 <svg width="0" height="0" class="defs" aria-hidden="true">
@@ -140,20 +141,21 @@
     <div class="page-head"><div><h1>Sound</h1><div class="muted">The StreamingIdiot plugins, in this order</div></div></div>
     <div class="flow" id="flow" aria-hidden="true"><span data-k="fixer">Audio Fixer</span><i></i><span data-k="verb">Mid Verb</span><i></i><span data-k="wrap">Surround</span><i></i><span class="out">Speakers</span></div>
 
-    <div class="card fx" id="fxFixer">
+    <div class="card fx fx-card" id="fxFixer">
       <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t1">AF</span><span class="fx-t"><span class="h2">Audio Fixer</span><span class="muted">Fuller bass, clearer top</span></span><svg class="chev"><use href="#i-chev"/></svg></button><label class="switch"><input type="checkbox" id="fixerOn" aria-label="Audio Fixer on"><span></span></label></div>
       <div class="fx-body">
       <p class="fx-skip" id="fixerSkip" hidden></p>
       <label class="field"><span class="flabel">Starting point</span><select id="fixerPreset"></select></label>
-      <div class="sliders" id="fixerSliders"></div>
+      <div class="fx-row" id="fixerSliders"></div>
+      <div class="fx-row" id="fixerLive"></div>
       </div>
     </div>
 
-    <div class="card fx" id="fxVerb">
+    <div class="card fx fx-card fx-verb" id="fxVerb">
       <div class="fx-head"><button class="fx-open" type="button" aria-expanded="false"><span class="fx-badge t2">MV</span><span class="fx-t"><span class="h2">Mid Verb</span><span class="muted">A touch of room</span></span><svg class="chev"><use href="#i-chev"/></svg></button><label class="switch"><input type="checkbox" id="verbOn" aria-label="Mid Verb on"><span></span></label></div>
       <div class="fx-body">
       <p class="fx-skip" id="verbSkip" hidden></p>
-      <div class="sliders" id="verbSliders"></div>
+      <div class="fx-row" id="verbSliders"></div>
       </div>
     </div>
 
@@ -195,6 +197,7 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="js/si-motion.js"></script>
+<script src="js/si-fx.js"></script>
 <script src="js/store.js"></script>
 <script src="js/fileinfo.js"></script>
 <script src="js/si-processed.js"></script>

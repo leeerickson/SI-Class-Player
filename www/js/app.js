@@ -662,15 +662,25 @@
   }
   // Moving a slider of an effect that's off turns it on, so the change can be heard.
   const wake = key => { if (!S[key].on) { S[key].on = true; fxCard(key); toast(`${{ fixer: 'Audio Fixer', verb: 'Mid Verb', wrap: 'Surround Wrap' }[key]} turned on.`); } };
+  // The Audio Fixer and Mid Verb as in the SI Music Editor's Sound tab: tiles with a moving picture of what each does
+  // (kit si-fx.js). Moving one of an effect that's off turns it on.
+  const pct = v => `${Math.round(v * 100)}%`;
+  const fxT = (key, art, o) => SIFx.tile({ key, art, min: 0, max: 1, step: 0.01, def: 0, fmt: pct, ...o });
+  const fx1 = (k, art, label, desc, o = {}) => fxT(k, art, { label, desc, get: () => S.fixer[k] ?? (o.def || 0), set: v => { wake('fixer'); S.fixer[k] = v; S.fixer.preset = ''; presetSync(); applyFx(); }, ...o });
   const fixerSl = [
-    ['weight', 'Weight', 'Deeper bass: an octave below plus its harmonics'],
-    ['depth', 'Depth', 'Bass you can hear on small speakers'],
-    ['air', 'Air', 'Sparkle and clarity on top'],
-    ['glue', 'Glue', 'Evens out loud and quiet parts'],
-    ['clean', 'Clean', 'Takes out rumble, hum and hiss'],
-    ['level', 'Level', 'Keeps every song about as loud as the last']
-  ].map(([k, label, desc]) => slider({ label, desc, min: 0, max: 1, get: () => S.fixer[k], set: v => { wake('fixer'); S.fixer[k] = v; S.fixer.preset = ''; presetSync(); applyFx(); } }));
-  $('fixerSliders').replaceChildren(...fixerSl);
+    fx1('weight', 'fixer.sub_amt', 'Weight', 'Deeper bass: an octave below plus its harmonics'),
+    fx1('air', 'fixer.air_amt', 'Air', 'Sparkle and clarity on top'),
+    fx1('glue', 'fixer.glue', 'Glue', 'Evens out loud and quiet parts', { def: 0.5 }),
+    fx1('tone', 'fixer.tone', 'Tone', 'Tilts the overall balance', { min: -1, max: 1, step: 0.02, ends: ['Darker', 'Brighter'], fmt: v => Math.abs(v) < 0.01 ? 'even' : `${v > 0 ? '+' : '−'}${(Math.abs(v) * 4).toFixed(1)} dB` }),
+    fx1('width', 'fixer.width', 'Width', 'Spreads the stereo image', { max: 2, def: 1, zeroAt: 0, fmt: v => v === 0 ? 'mono' : pct(v) }),
+    fx1('depth', 'fixer.depth', 'Depth', 'Bass you can hear on small speakers')];
+  const fixerLive = [
+    fx1('clean', 'fixer.clean', 'Clean', 'Takes out rumble, hum and hiss'),
+    fx1('smooth', 'fixer.smooth', 'Smooth', 'Softens harsh S sounds'),
+    fx1('level', 'fixer.level', 'Level', 'Keeps every song about as loud as the last')];
+  $('fixerSliders').replaceChildren(...fixerSl.map(t => t.el));
+  $('fixerLive').replaceChildren(h('h4', null, 'Live tools', h('small', null, 'No delay. Each does nothing at 0%.')), ...fixerLive.map(t => t.el));
+  fixerSl.push(...fixerLive);
   function presetSync() {
     const sel = $('fixerPreset');
     if (!sel.options.length) sel.replaceChildren(h('option', { value: '' }, 'Your own settings'), ...FX_PRESETS.map(p => h('option', { value: p.id }, p.name)));
@@ -680,11 +690,28 @@
   $('fixerPreset').addEventListener('change', e => {
     const p = FX_PRESETS.find(q => q.id === e.target.value); if (!p) return;
     Object.assign(S.fixer, presetVals(p), { preset: p.id }); wake('fixer');
-    fixerSl.forEach(s => s.refresh()); applyFx(); toast(p.desc);
+    fixerSl.forEach(t => t.refresh()); applyFx(); toast(p.desc);
   });
-  $('verbSliders').replaceChildren(
-    slider({ label: 'Amount', desc: 'How much room sound is added', min: 0, max: 0.5, get: () => S.verb.mix, set: v => { wake('verb'); S.verb.mix = v; applyFx(); } }),
-    slider({ label: 'Length', desc: 'How long the room sound rings on', min: 0.5, max: 4, step: 0.1, fmt: v => `${(+v).toFixed(1)} s`, get: () => S.verb.length, set: v => { wake('verb'); S.verb.length = v; applyFx(); } }));
+  const vb1 = (k, art, label, desc, o) => fxT(k, art, { label, desc, get: () => S.verb[k] ?? o.def, set: v => { wake('verb'); S.verb[k] = v; applyFx(); }, ...o });
+  $('verbSliders').replaceChildren(...[
+    vb1('mix', 'verb.mix', 'Mix', 'How much room sound is added', { max: 0.5, def: 0.12 }),
+    vb1('length', 'verb.length', 'Length', 'How long the room sound rings on', { min: 0.5, max: 4, step: 0.1, def: 1.4, fmt: v => `${(+v).toFixed(1)} s` }),
+    vb1('predelay', 'verb.predelay', 'Pre-delay', 'The gap before it starts', { max: 200, step: 1, def: 20, fmt: v => `${Math.round(v)} ms` }),
+    vb1('width', 'verb.width', 'Width', 'Stereo spread of the room sound', { max: 1.5, def: 1 }),
+    vb1('lo', 'verb.lowcut', 'Low cut', 'Keeps the bass out of the room sound', { log: true, min: 100, max: 1000, step: 1, def: 300, fmt: v => `${Math.round(v)} Hz` }),
+    vb1('hi', 'verb.highcut', 'High cut', 'Darker or brighter room sound', { log: true, min: 2000, max: 12000, step: 10, def: 5000, fmt: v => `${(v / 1000).toFixed(1)}k Hz` })].map(t => t.el));
+  // the tiles' pictures move while the Sound tab is open, with the music while it plays
+  const fxBins = new Uint8Array(512);
+  (function fxArtLoop(ms) {
+    requestAnimationFrame(fxArtLoop);
+    if ($('vSound').hidden || !(document.getElementById('fxFixer').classList.contains('open') || document.getElementById('fxVerb').classList.contains('open'))) return;
+    let live = null; const an = Engine.analyser;
+    if (an && !A.paused) {
+      an.getByteFrequencyData(fxBins); const hz = an.context.sampleRate / an.fftSize, band = (a, b) => { let s = 0, n = 0; for (let i = Math.max(1, Math.round(a / hz)); i < Math.min(fxBins.length, Math.round(b / hz)); i++) { s += fxBins[i]; n++; } return n ? s / n / 255 : 0; };
+      const bass = band(30, 250), mid = band(250, 4000), high = band(4000, 14000); live = { bass, mid: Math.min(1, mid * 1.3), high: Math.min(1, high * 2), level: Math.max(bass, mid, high) };
+    }
+    FxArt.frame(ms, live);
+  })(performance.now());
   $('wrapSliders').replaceChildren(
     slider({ label: 'Surround', desc: 'How much the sound wraps around the room', min: 0, max: 1, get: () => S.wrap.amount, set: v => { wake('wrap'); S.wrap.amount = v; applyFx(); } }),
     slider({ label: 'Behind', desc: 'Sound from behind you', min: 0, max: 1, get: () => S.wrap.rear, set: v => { wake('wrap'); S.wrap.rear = v; applyFx(); } }),

@@ -103,6 +103,22 @@ const ok = (c, msg) => { if (c) { pass++; console.log('  ok  ', msg); } else { f
   ok(await page.evaluate(() => ClassPlayer.S.wrap.on), 'Surround Wrap on');
   await page.selectOption('#fixerPreset', 'hiphop');
   ok(await page.evaluate(() => ClassPlayer.S.fixer.weight) === 0.45, 'Audio Fixer preset applied');
+  { // the Music Editor's layout: tiles with a moving picture over each fader, Live tools under them
+    const t = await page.evaluate(() => ({ keys: [...document.querySelectorAll('#fxFixer .fx-sl')].map(e => e.dataset.k).join(), weight: document.querySelector('#fxFixer .fx-sl[data-k=weight] output').textContent,
+      mod: getComputedStyle(document.getElementById('fxFixer')).getPropertyValue('--mod').trim() }));
+    ok(t.keys === 'weight,air,glue,tone,width,depth,clean,smooth,level' && t.weight === '45%' && t.mod, `the Audio Fixer has the Music Editor's tiles, the preset shows on them (${t.keys}, Weight ${t.weight})`);
+    await page.focus('#fxFixer .fx-sl[data-k=air] input'); await page.keyboard.press('ArrowUp');
+    ok(await page.evaluate(() => ClassPlayer.S.fixer.preset === '' && document.getElementById('fixerPreset').value === ''), 'moving a tile makes it your own settings');
+    await page.waitForTimeout(300);
+    ok(await page.evaluate(() => { const c = document.querySelector('#fxFixer .fx-sl[data-k=glue] canvas'); return c.width > 0 && [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data].some((v, i) => i % 4 === 3 && v > 0); }), 'the tiles\' pictures draw');
+    await page.click('#fxVerb .fx-open');
+    const v = await page.evaluate(() => [...document.querySelectorAll('#fxVerb .fx-sl')].map(e => e.dataset.k).join());
+    ok(v === 'mix,length,predelay,width,lo,hi', `Mid Verb has Mix, Length, Pre-delay, Width, Low cut and High cut (${v})`);
+    await page.focus('#fxVerb .fx-sl[data-k=hi] input'); await page.keyboard.press('Home');
+    ok(await page.evaluate(() => ClassPlayer.S.verb.hi === 2000 && ClassPlayer.S.verb.on), 'High cut moves, and turns the Mid Verb on');
+    await page.click('#fxVerb .fx-open');
+    await page.selectOption('#fixerPreset', 'hiphop');
+  }
   await shot('3-sound.png');
   await page.evaluate(() => document.querySelector('main').scrollTo(0, 9999));
   await shot('4-sound-surround.png');
