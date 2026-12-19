@@ -247,6 +247,8 @@ select{-webkit-appearance:none; appearance:none; height:40px; padding:0 40px 0 1
 /* ---------- a .dance file: where the dance is, sections, notes, formations ---------- */
 :root{--floor:#262B3B; --floor-line:#3A4157; --floor-ink:#E9EBF4; --floor-muted:#8F97B3}
 .sname small .d{color:var(--tape-3)} .sname small .w{color:var(--tape-2)}
+.sname small .p{color:#ffc440}
+.fx-skip{margin:4px 0 10px; padding:8px 10px; border-radius:10px; font-size:13px; background:rgba(255,196,64,.12); border:1px solid rgba(255,196,64,.45)}
 .dance{display:flex; flex-direction:column; gap:8px; border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:8px 8px 10px}
 .dance-now{display:flex; align-items:center; gap:8px}
 .dn-mid{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; padding-left:4px}
@@ -278,3 +280,17 @@ select{-webkit-appearance:none; appearance:none; height:40px; padding:0 40px 0 1
 
 /* studio step bar under the Songs heading */
 .step-slot{margin:10px 0 4px}.step-slot .si-steps{max-width:100%; flex-wrap:wrap}
+
+/* 0.12: the Audio Fixer and Mid Verb as in the SI Music Editor (kit si-fx.css): Fixer teal, Mid Verb violet, as in
+   every studio app; Surround takes green */
+.fx.fx-card{padding:4px 12px 4px 14px}
+.fx.fx-card .fx-body{padding-left:0}
+.fx-card .fx-row{--tile:132px; margin-top:4px}
+.fx-card .fx-row + .fx-row{margin-top:10px}
+.fx-card select{height:40px}
+.fx-badge.t1{background:var(--tape-3)} .fx-badge.t2{background:var(--tape-6)} .fx-badge.t3{background:var(--tape-4)}
+.cd.on[data-k="fixer"]{background:var(--tape-3)} .cd.on[data-k="verb"]{background:var(--tape-6)} .cd.on[data-k="wrap"]{background:var(--tape-4)}
+.flow span.on[data-k="fixer"]{color:var(--tape-3); border-color:color-mix(in srgb,var(--tape-3) 50%,transparent)}
+.flow span.on[data-k="verb"]{color:var(--tape-6); border-color:color-mix(in srgb,var(--tape-6) 50%,transparent)}
+.flow span.on[data-k="wrap"]{color:var(--tape-4); border-color:color-mix(in srgb,var(--tape-4) 50%,transparent)}
+.fx-card #fixerLive{--tile:92px}

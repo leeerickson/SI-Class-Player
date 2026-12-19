@@ -273,7 +273,7 @@ const Engine = (() => {
     return v;
   }
   function verbVals(r) {
-    return { mix: cl(r.mix, 0, 1, 0.15) * 100, length: cl(r.length, 0.3, 10, 1.6), predelay: 20, lowcut: 300, highcut: 5000, width: 100 };
+    return { mix: cl(r.mix, 0, 1, 0.15) * 100, length: cl(r.length, 0.3, 10, 1.6), predelay: cl(r.predelay, 0, 200, 20), lowcut: cl(r.lo, 100, 1000, 300), highcut: cl(r.hi, 2000, 12000, 5000), width: cl(r.width, 0, 1.5, 1) * 100 };
   }
   function wrapVals(w) {
     return { wrap: cl(w.amount, 0, 1, 0.6) * 100, wraprear: cl(w.rear, 0, 1, 0.5) * 100, wrapheight: cl(w.height, 0, 1, 0.3) * 100,

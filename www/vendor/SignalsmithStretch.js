@@ -130,9 +130,11 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 						let buffers = this.audioBuffers.flat(1).map(b => b.buffer);
 						this.audioBuffers = [];
 						this.audioBuffersStart = this.audioBuffersEnd = 0;
+						// SI Class Player patch: a mono song is sent as the same channel twice, so a buffer can be listed twice;
+						// postMessage refuses a transfer list with a duplicate, and the reply never came (the song hung on "Preparing").
 						return {
 							value: {start: 0, end: 0},
-							transfer: buffers
+							transfer: [...new Set(buffers)]
 						};
 					}
 					let transfer = [];
@@ -151,7 +153,7 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 							start: this.audioBuffersStart/sampleRate,
 							end: this.audioBuffersEnd/sampleRate
 						},
-						transfer: transfer
+						transfer: [...new Set(transfer)]
 					};
 				},
 				addBuffers: sampleBuffers => {

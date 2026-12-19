@@ -49,7 +49,7 @@ const Store = (() => {
     const all = await list(), old = r.dance.uid && all.find(s => s.dance && s.dance.uid === r.dance.uid);
     if (old) {
       old.dance = r.dance; old.name = r.title || old.name;
-      if (r.audio) { old.needsAudio = false; old.peaks = null; old.duration = 0; old.fmt = ''; await setFile(old.id, r.audio); }
+      if (r.audio) { old.needsAudio = false; old.peaks = null; old.duration = 0; old.fmt = ''; delete old.fileFx; await setFile(old.id, r.audio); }
       await save(old); return { song: old, updated: true };
     }
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
