@@ -10,6 +10,7 @@ import android.provider.OpenableColumns;
 import android.webkit.WebView;
 
 import com.getcapacitor.BridgeActivity;
+import com.streamingidiot.sidance.SIDanceFolderPlugin;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -29,6 +30,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(SIDanceFolderPlugin.class);   // the shared SI Dance Files folder (si-files.js)
         super.onCreate(savedInstanceState);
         take(getIntent());
     }
