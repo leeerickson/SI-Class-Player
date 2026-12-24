@@ -1,5 +1,5 @@
 // SI Class Player – keeps the app itself on the phone so it opens with no internet (the songs are in IndexedDB).
-const CACHE = 'class-player-v0.15.0';
+const CACHE = 'class-player-v0.15.1';
 const FILES = ['./', 'index.html', 'style.css', 'si-studio.css', 'js/si-motion.js', 'js/si-fx.js', 'si-fx.css', 'manifest.webmanifest', 'js/app.js', 'js/engine.js', 'js/store.js', 'js/fileinfo.js', 'js/dance.js', 'js/si-processed.js', 'js/si-files.js', 'js/stagecore.js', 'js/si-chain-worklet.js', 'vendor/SignalsmithStretch.js',
   'modules/si-audio-fixer.wasm', 'modules/si-mid-verb.wasm', 'modules/si-room-eq.wasm',
   'fonts/archivo.woff2', 'fonts/inter.woff2', 'fonts/jetbrains-mono.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
