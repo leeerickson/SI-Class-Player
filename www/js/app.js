@@ -142,6 +142,17 @@
   }
   $('autoNext').checked = !!S.autoNext;
   $('autoNext').addEventListener('change', e => { S.autoNext = e.target.checked; save(); });
+  // Android: .dance files from the shared SI Dance Files folder (Documents), where every SI app saves them. The phone
+  // asks once to allow the folder; "Look elsewhere…" is the phone's own picker. (iPhone and the web page: the picker.)
+  async function addDance() {
+    const A = window.SIFiles && SIFiles.android();
+    if (!A) { $('addFiles').click(); return; }
+    const r = await SIFiles.pick({ title: 'Add a .dance file', list: A.list, note: 'A .dance your teacher sends you: save it in Documents › SI Dance Files and it shows here. SI apps on this phone save there too.' });
+    if (!r) return;
+    if (r.browse) { $('addFiles').click(); return; }
+    try { await addPicked([await A.file(r.file)], true); } catch (err) { toast(`Couldn't open it: ${err && err.message ? err.message : err}`); }
+  }
+  if (window.SIFiles && SIFiles.android()) { $('addDance').hidden = false; $('addDance').addEventListener('click', addDance); }
   $('addFiles').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; addPicked(files); });
   // Files that come from another app ("Open with" or "Share" on the phone, or opening a .dance on a computer where
   // the web app is installed) are added the same way as files picked in Songs, then the first one opens.
@@ -789,7 +800,7 @@
   if (window.SIMotion) { SIMotion.faders(); SIMotion.watchPages('.view'); }
   // the studio step bar: Music, Dance, Practise, Show. The Class Player is step 3.
   if (window.SIMotion && SIMotion.stepBar && document.getElementById('stepSlot')) {
-    const add = () => document.getElementById('addFiles').click();
+    const add = () => addDance();
     document.getElementById('stepSlot').append(SIMotion.stepBar('practise', {
       music: { text: 'Your teacher makes and cuts the music in SI Music Editor, then makes the dance from it.', label: 'Add a .dance', run: add },
       dance: { text: 'Your teacher makes the counts and formations in the Choreography Workbook and sends you a .dance file. Add it here to practise.', label: 'Add a .dance', run: add },

@@ -1,11 +1,11 @@
 {
   "name": "si-class-player",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
   "description": "SI Class Player: class music for dance teachers, with speed that keeps the pitch, Audio Fixer, Mid Verb and Surround Wrap.",
   "license": "GPL-3.0-only",
   "scripts": {
-    "test": "node test/app-test.js",
+    "test": "node test/app-test.js && node test/folder-test.js",
     "icons": "node tools/icons.js",
     "serve": "npx http-server www -p 8080 -c-1",
     "sync": "npx cap sync",

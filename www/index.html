@@ -122,6 +122,7 @@
     <div class="page-head">
       <div><h1>Class music</h1><div class="muted" id="songCount">No songs yet</div></div>
       <label class="btn primary" for="addFiles"><svg><use href="#i-plus"/></svg>Add songs</label>
+      <button class="btn" type="button" id="addDance" hidden><svg><use href="#i-plus"/></svg>Add a .dance</button>
       <input type="file" id="attachFile" accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.oga,.opus,.webm" hidden>
       <input type="file" id="addFiles" accept="audio/*,.dance,application/zip,.mp3,.m4a,.aac,.wav,.flac,.ogg,.oga,.opus,.webm" multiple hidden>
     </div>
@@ -181,7 +182,7 @@
 
     <div class="about">
       <img src="icons/icon.svg" alt="" class="appicon sm">
-      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.14.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
+      <div><b>SI Class Player</b> <span class="mono muted" id="appVersion">0.15.0</span><div class="muted" id="fxVersions">Effects start when you first play a song.</div></div>
     </div>
   </section>
 </main>
@@ -203,6 +204,7 @@
 <script src="js/store.js"></script>
 <script src="js/fileinfo.js"></script>
 <script src="js/si-processed.js"></script>
+<script src="js/si-files.js"></script>
 <script src="js/dance.js"></script>
 <script src="js/stagecore.js"></script>
 <script src="vendor/SignalsmithStretch.js"></script>
